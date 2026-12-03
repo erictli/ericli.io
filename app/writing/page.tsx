@@ -7,13 +7,13 @@ export const metadata: Metadata = {
   description:
     "Articles on product design, development, AI, and building software by Eric Li.",
   alternates: {
-    canonical: "https://ericli.io/writing",
+    canonical: "https://www.ericli.io/writing",
   },
   openGraph: {
     title: "Writing – Eric Li",
     description:
       "Articles on product design, development, AI, and building software by Eric Li.",
-    url: "https://ericli.io/writing",
+    url: "https://www.ericli.io/writing",
     siteName: "Eric Li",
     type: "website",
   },

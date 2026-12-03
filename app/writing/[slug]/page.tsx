@@ -30,12 +30,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${article.title}`,
     description: article.description,
     alternates: {
-      canonical: `https://ericli.io/writing/${article.slug}`,
+      canonical: `https://www.ericli.io/writing/${article.slug}`,
     },
     openGraph: {
       title: article.title,
       description: article.description,
-      url: `https://ericli.io/writing/${article.slug}`,
+      url: `https://www.ericli.io/writing/${article.slug}`,
       siteName: "Eric Li",
       type: "article",
       publishedTime: new Date(article.date).toISOString(),
@@ -82,10 +82,10 @@ export default async function ArticlePage({ params }: Props) {
     author: {
       "@type": "Person",
       name: "Eric Li",
-      url: "https://ericli.io",
+      url: "https://www.ericli.io",
     },
-    url: `https://ericli.io/writing/${article.slug}`,
-    ...(article.image && { image: `https://ericli.io${article.image}` }),
+    url: `https://www.ericli.io/writing/${article.slug}`,
+    ...(article.image && { image: `https://www.ericli.io${article.image}` }),
   };
 
   const { hero, body } = splitLead(article.content);

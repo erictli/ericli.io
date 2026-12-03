@@ -5,7 +5,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const articles = getAllArticles();
 
   const articleEntries: MetadataRoute.Sitemap = articles.map((article) => ({
-    url: `https://ericli.io/writing/${article.slug}`,
+    url: `https://www.ericli.io/writing/${article.slug}`,
     lastModified: new Date(article.date),
     changeFrequency: "monthly",
     priority: 0.7,
@@ -13,25 +13,25 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [
     {
-      url: "https://ericli.io",
+      url: "https://www.ericli.io",
       lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 1,
     },
     {
-      url: "https://ericli.io/writing",
+      url: "https://www.ericli.io/writing",
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.8,
     },
     {
-      url: "https://ericli.io/scratch",
+      url: "https://www.ericli.io/scratch",
       lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.7,
     },
     {
-      url: "https://ericli.io/nyc",
+      url: "https://www.ericli.io/nyc",
       lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.7,

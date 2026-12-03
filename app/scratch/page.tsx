@@ -394,7 +394,7 @@ export default function ScratchPage() {
               <span>
                 Made by{" "}
                 <Link
-                  href="https://ericli.io"
+                  href="https://www.ericli.io"
                   target="_blank"
                   className={`hover:opacity-60 transition-opacity font-medium border-b border-dotted pb-px ${getLinkColorClass()}`}
                 >
@@ -409,7 +409,7 @@ export default function ScratchPage() {
               <span>
                 Made by{" "}
                 <Link
-                  href="https://ericli.io"
+                  href="https://www.ericli.io"
                   target="_blank"
                   className={`hover:opacity-60 transition-opacity font-medium border-b border-dotted pb-px ${getLinkColorClass()}`}
                 >

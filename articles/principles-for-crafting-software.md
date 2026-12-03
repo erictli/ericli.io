@@ -37,6 +37,6 @@ When you add people, you add process and reduce decisiveness. When one person ha
 
 ## Applying these principles
 
-When I decide what to work on, I hold it up against these principles. If something fits most of them, I know I'll enjoy the work and it'll be more likely to succeed. This is why I launched [Scratch](https://ericli.io/scratch) and it's the lens I apply to our work at [Versive](https://getversive.com).
+When I decide what to work on, I hold it up against these principles. If something fits most of them, I know I'll enjoy the work and it'll be more likely to succeed. This is why I launched [Scratch](https://www.ericli.io/scratch) and it's the lens I apply to our work at [Versive](https://getversive.com).
 
 AI is making building cheap, so there will be no shortage of solutions to any given problem. What will remain rare is the thoughtfulness to solve them well. These principles are how I stay oriented toward that – I'd encourage you to find your own.

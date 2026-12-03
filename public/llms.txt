@@ -7,17 +7,17 @@ Eric Li is a designer and builder based in Brooklyn, NY, interested in the inter
 ## Projects
 
 - Versive (https://getversive.com): An AI-first user research platform that helps teams conduct and synthesize user research at scale.
-- Scratch (https://ericli.io/scratch): An offline-first, open source markdown note-taking app for Mac, Windows, and Linux. No cloud, no account, no subscriptions.
+- Scratch (https://www.ericli.io/scratch): An offline-first, open source markdown note-taking app for Mac, Windows, and Linux. No cloud, no account, no subscriptions.
 - Juno (https://juno.ericli.io): A naval roguelike you play in the browser.
 - Whisker (https://github.com/getversive/whisker): An AI-powered usability testing CLI tool.
 
 ## Writing
 
-Eric writes about product design, software development, AI tools, and building products. His articles are available at https://ericli.io/writing.
+Eric writes about product design, software development, AI tools, and building products. His articles are available at https://www.ericli.io/writing.
 
 ## Contact
 
-- Website: https://ericli.io
+- Website: https://www.ericli.io
 - LinkedIn: https://linkedin.com/in/erictli
 - X: https://x.com/erictli
 - GitHub: https://github.com/erictli

@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 // and the charts in the browser. See README, "Data stories".
 
 const SLUG = "nyc-marathon";
-const URL = `https://ericli.io/writing/${SLUG}`;
+const URL = `https://www.ericli.io/writing/${SLUG}`;
 const DATA = "writing/nyc-marathon/data/marathon/";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -456,9 +456,9 @@ export default async function MarathonPage() {
     headline: article.title,
     description: article.description,
     datePublished: new Date(article.date).toISOString(),
-    author: { "@type": "Person", name: "Eric Li", url: "https://ericli.io" },
+    author: { "@type": "Person", name: "Eric Li", url: "https://www.ericli.io" },
     url: URL,
-    ...(article.image && { image: `https://ericli.io${article.image}` }),
+    ...(article.image && { image: `https://www.ericli.io${article.image}` }),
   };
 
   return (

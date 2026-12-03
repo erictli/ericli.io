@@ -2,7 +2,7 @@ import { getAllArticles } from "@/lib/articles";
 
 export async function GET() {
   const articles = getAllArticles();
-  const siteUrl = "https://ericli.io";
+  const siteUrl = "https://www.ericli.io";
 
   const feedItems = articles
     .map(

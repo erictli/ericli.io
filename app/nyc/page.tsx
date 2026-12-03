@@ -3,7 +3,7 @@ import NycAppLoader from "@/components/nyc/NycAppLoader";
 import { NEIGHBORHOODS } from "@/lib/nyc/generated/neighborhoods";
 import { MAP_PARAM, decodeVisitedState } from "@/lib/nyc/url-state";
 
-const SITE_URL = "https://ericli.io";
+const SITE_URL = "https://www.ericli.io";
 const DEFAULT_TITLE = "NYC neighborhood map";
 const DEFAULT_DESCRIPTION =
   "Track the New York City neighborhoods you have been to and share your map with friends. No account needed.";

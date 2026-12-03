@@ -32,11 +32,11 @@ const DESCRIPTION =
   "Eric Li is a designer and builder based in Brooklyn. He's the co-founder of Versive and the creator of Scratch, and previously worked at Uber and Bread.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://ericli.io"),
+  metadataBase: new URL("https://www.ericli.io"),
   title: "Eric Li",
   description: DESCRIPTION,
   alternates: {
-    canonical: "https://ericli.io",
+    canonical: "https://www.ericli.io",
     types: {
       "application/rss+xml": "/feed.xml",
     },
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Eric Li",
     description: DESCRIPTION,
-    url: "https://ericli.io",
+    url: "https://www.ericli.io",
     siteName: "Eric Li",
     type: "website",
     images: "/opengraph-image.png",
@@ -73,7 +73,7 @@ const personJsonLd = {
   "@context": "https://schema.org",
   "@type": "Person",
   name: "Eric Li",
-  url: "https://ericli.io",
+  url: "https://www.ericli.io",
   description: DESCRIPTION,
   jobTitle: "Co-founder",
   worksFor: {

@@ -9,7 +9,7 @@ image: "/writing/taste.jpg"
 
 I built a notes app. There are thousands of notes apps. You could build and ship one with Claude Code in thirty minutes.
 
-The app is called [Scratch](https://ericli.io/scratch) and it's a simple markdown notebook that does far less than most notes apps. So I was surprised when I woke up to hundreds of GitHub stars, thousands of visits to my website, and pull requests from people who cared enough to improve it.
+The app is called [Scratch](https://www.ericli.io/scratch) and it's a simple markdown notebook that does far less than most notes apps. So I was surprised when I woke up to hundreds of GitHub stars, thousands of visits to my website, and pull requests from people who cared enough to improve it.
 
 As AI commoditizes some skills, one that's becoming more important than ever is taste (as [others](https://x.com/paulg/status/2022604692178522562) have noted). Taste is an imprecise word and it sounds like something you either have or you don't. But more than ever, I think taste can and should be actively developed.
 

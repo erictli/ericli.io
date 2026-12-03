@@ -13,11 +13,11 @@ const jsonLd = {
     price: "0",
     priceCurrency: "USD",
   },
-  url: "https://ericli.io/scratch",
+  url: "https://www.ericli.io/scratch",
   author: {
     "@type": "Person",
     name: "Eric Li",
-    url: "https://ericli.io",
+    url: "https://www.ericli.io",
   },
 };
 
@@ -25,7 +25,9 @@ export const metadata: Metadata = {
   title: "Scratch – A minimalist markdown scratchpad",
   description:
     "An offline-first, open source markdown note-taking app. No cloud, no account, no subscriptions.",
+  alternates: { canonical: "/scratch" },
   openGraph: {
+    url: "/scratch",
     title: "Scratch – A minimalist markdown scratchpad",
     description:
       "An offline-first, open source markdown note-taking app. No cloud, no account, no subscriptions.",
