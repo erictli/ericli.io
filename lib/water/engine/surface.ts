@@ -89,7 +89,9 @@ export class WaterSurface {
         uSunIrr: { value: new THREE.Vector3() },
         uMoonDir: { value: new THREE.Vector3() },
         uMoonIrr: { value: new THREE.Vector3() },
+        uNight: { value: 0 },
         uHarborIrr: { value: 0 },
+        uPierIrr: { value: 0 },
         // Harbor water: dark slate, green-gray from everything suspended in it.
         uWaterColor: { value: new THREE.Vector3(0.012, 0.021, 0.022) },
         uScatterColor: { value: new THREE.Vector3(0.1, 0.4, 0.33) },

@@ -398,7 +398,7 @@ export class WaterEngine {
     );
     // Keep the warm glow low in the sky. Low clouds return more of the
     // city's light, but in dense fog even that band loses contrast.
-    const glow = night * (0.4 + 1.04 * cover + 0.52 * haze) * (1 - 0.8 * haze * haze);
+    const glow = night * (0.35 + 0.9 * cover) * (1 - 0.94 * haze * haze);
     const glowColor = [0.013 * glow, 0.0072 * glow, 0.0032 * glow];
     const shoreHaze = 4.5 / c.visibility;
     const ambScale = THREE.MathUtils.lerp(0.9, 0.55, overcast) * (1 - 0.45 * wet) * (1 - 0.3 * c.storm);
@@ -430,9 +430,9 @@ export class WaterEngine {
         THREE.MathUtils.lerp(meanSky[2] * ambScale, deck[2], overcast * 0.85),
       );
       const under = night * (0.4 + cover);
-      su.uCloudUnderglow.value.set(0.003 * under, 0.00325 * under, 0.00445 * under);
+      su.uCloudUnderglow.value.set(0.0017 * under, 0.0022 * under, 0.0033 * under);
       const hazeLum = THREE.MathUtils.lerp(clearSkyLum * 1.1, luminance(deck) * 0.7, overcast) * (1 - 0.4 * wet);
-      su.uHazeColor.value.set(hazeLum * 0.96 + 0.0044 * night, hazeLum + 0.00385 * night, hazeLum * 1.04 + 0.0039 * night);
+      su.uHazeColor.value.set(hazeLum * 0.96 + 0.0012 * night, hazeLum + 0.0015 * night, hazeLum * 1.04 + 0.0022 * night);
       su.uHaze.value = Math.max(haze, overcast * 0.35, wet * 0.5);
       su.uCloudOffset.value.copy(this.cloudOffset);
       su.uFlash.value = this.flash;
@@ -440,7 +440,7 @@ export class WaterEngine {
       su.uShoreSun.value.set(sunIrr[0] / Math.PI, sunIrr[1] / Math.PI, sunIrr[2] / Math.PI);
       su.uShoreHaze.value = shoreHaze;
       // Windows come on through dusk; by night the city is the brightest thing out there.
-      const lights = 0.85 * smoothstep(3, -8, THREE.MathUtils.radToDeg(Math.asin(sunDir.y)));
+      const lights = 0.68 * smoothstep(3, -8, THREE.MathUtils.radToDeg(Math.asin(sunDir.y)));
       su.uCityLights.value.set(lights, lights, lights);
       this.sky.render(sunMoved || this.frameCount === 1);
     }
@@ -452,7 +452,8 @@ export class WaterEngine {
     const diffuse = overcast * (1 - night);
     wu.uWaterColor.value.set(0.014, 0.025 + 0.013 * diffuse, 0.024 + 0.006 * diffuse);
     wu.uPinch.value = 3.94 + 0.24 * opposing - 0.57 * exposedFetch - 0.55 * crosswind + 0.24 * breeze;
-    wu.uWake.value = (0.96 + 0.09 * Math.min(1, flow.length())) * (1 - 0.32 * smoothstep(5, 11, windSpeed));
+    const wake = 0.96 + 0.09 * Math.min(1, flow.length());
+    wu.uWake.value = wake * (1 - 0.17 * calm - 0.32 * smoothstep(5, 11, windSpeed));
     wu.uFoamAmount.value = smoothstep(4, 9, windSpeed);
     for (let i = 0; i < 4; i++) {
       if (i < 3) wu[`uDisp${i}`].value = this.ocean.displacement(i);
@@ -490,9 +491,13 @@ export class WaterEngine {
     );
     wu.uMoonDir.value.copy(moonDir);
     wu.uMoonIrr.value.fromArray(moonIrr);
-    // Approximate waterfront lights about a kilometer away. Use the
-    // same visibility loss as the shore in the reflected sky.
-    wu.uHarborIrr.value = 0.0021 * night * Math.exp(-1000 * shoreHaze);
+    // The far waterfront disappears in fog. Light scattered by mist near
+    // the pier builds up over a shorter path, then fades in very thick fog.
+    // These path lengths (meters) approximate the two pools of light.
+    wu.uNight.value = night;
+    wu.uHarborIrr.value = 0.0019 * night * Math.exp(-1000 * shoreHaze);
+    const scatter = 1 - Math.exp(-670 * shoreHaze);
+    wu.uPierIrr.value = 0.00058 * night * scatter * Math.exp(-85 * shoreHaze);
     wu.uBaseVar.value = 0.00002 + 0.00002 * Math.pow(windSpeed, 1.1);
     wu.uWindDir.value.copy(windDir);
     wu.uWindSpeed.value = windSpeed;

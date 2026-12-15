@@ -176,6 +176,16 @@ float energy(vec2 k) {
   // so it keeps its open-water level.
   float boost = mix(uAmp * uAmp, 1.0, smoothstep(2.0 * kp, 8.0 * kp, kl));
   float psi = e * jac * boost * roll * fits;
+  // In the lee of the pier, short waves returning from the pilings still
+  // cross the long swell. Keep them in the 10 cm to 1 m band and fade
+  // them out as the wind sea grows. Spread equally in both directions.
+  if (uWindU < 2.55 && kl > 6.0 && kl < 62.0) {
+    float quiet = 1.0 - smoothstep(1.35, 2.55, uWindU);
+    float band = smoothstep(6.0, 14.0, kl) * (1.0 - smoothstep(25.0, 62.0, kl));
+    float c = dot(khat, uSwellDir);
+    float spread = (1.0 + c * c) / (3.0 * PI);
+    psi += 0.0018 * quiet * band * fits * spread / (kl * kl * kl * kl);
+  }
   // Wind ripples riding on the waves: a saturated k^-4 range (as in
   // Elfouhaily's short-wave term) from a few times the peak down to a
   // couple of centimeters, where surface tension takes over and they vanish.

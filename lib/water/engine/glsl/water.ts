@@ -128,7 +128,9 @@ uniform vec3 uSunDir;
 uniform vec3 uSunIrr;
 uniform vec3 uMoonDir;
 uniform vec3 uMoonIrr;
+uniform float uNight;
 uniform float uHarborIrr;
+uniform float uPierIrr;
 uniform vec3 uWaterColor;
 uniform vec3 uScatterColor;
 uniform float uBaseVar;
@@ -466,10 +468,17 @@ void main() {
     // Two representative banks of lights at bearings 255° and 262.5°.
     // Give each some angular width. Their reflections then break up with
     // the facets, even where the sky map blurs distant windows together.
-    vec2 lampVar = var + 0.00055;
+    vec2 lampVar = var + 0.0004;
     float amber = glint(normalize(vec3(-0.966, 0.012, 0.259)), V, slope, lampVar);
     float white = glint(normalize(vec3(-0.9914, 0.018, 0.1305)), V, slope, lampVar);
     spec += uHarborIrr * (amber * vec3(1.28, 0.55, 0.145) + white * vec3(0.32, 0.36, 0.38));
+  }
+  if (uPierIrr > 0.0) {
+    // Local amber light and a softer, paler reflection to its right.
+    // Only facets angled toward the light pick it up, leaving dark troughs.
+    float amber = glint(normalize(vec3(-0.9718, 0.031, 0.2360)), V, slope, var + 0.000125);
+    float pale = glint(normalize(vec3(-0.9855, 0.016, 0.1699)), V, slope, var + 0.000225);
+    spec += uPierIrr * (amber * vec3(1.28, 0.59, 0.22) + pale * vec3(0.19, 0.15, 0.12));
   }
   if (uSparkleLevel > 0.0) {
     // The capillaries' own steep facets: a thin, wide tail on the slopes,
@@ -518,8 +527,10 @@ void main() {
     col = mix(col, foamCol, coverage);
   }
 
-  // Aerial perspective: fade into the sky's own color at the horizon.
+  // In daylight the fog takes its color from the horizon. After dark the
+  // air above the water is much dimmer than the lit strip of shoreline.
   vec3 fogCol = skyAt(normalize(vec3(-V.x, 0.02, -V.z)), 3.0);
+  fogCol = mix(fogCol, vec3(0.0013, 0.00155, 0.0018), uNight);
   col = mix(fogCol, col, exp(-dist * uFogDensity));
 
   // A camera's auto white balance: pull the light's overall cast most of the
