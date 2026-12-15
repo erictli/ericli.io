@@ -158,8 +158,11 @@ vec4 clouds(vec3 d, vec3 sky) {
   // CIE overcast: brightest overhead, a third as bright at the horizon. The
   // ambient is the deck's mean, so the zenith sits a little above it.
   float cie = mix(1.0, (1.0 + 2.0 * d.y) / 3.0 * 1.28, overcast);
-  // A solid deck is nearly flat; the dark bases are for broken cloud.
+  // Even when there are no gaps in the deck, changes in cloud thickness
+  // still modulate the diffuse light. Use the same drifting cloud field.
   vec3 amb = uCloudAmbient * (1.0 - 0.45 * dens * (1.0 - 0.7 * overcast)) * cie;
+  amb *= 1.0 + 0.65 * clamp(0.5 - n, -0.23, 0.23) * overcast;
+  amb *= mix(vec3(1.0), vec3(0.91, 1.02, 1.10), overcast);
   vec3 col = lit + amb + uCloudUnderglow * dens + vec3(0.55, 0.6, 0.75) * uFlash * dens;
   float aerial = 1.0 - exp(-t / mix(28000.0, 9000.0, uHaze));
   col = mix(col, mix(sky, uHazeColor, overcast), aerial);
@@ -214,18 +217,20 @@ vec3 cityLight(float az, float el, Shore s) {
   float elCell = 3.5 / max(s.dist, 50.0);
   float n = hash12(vec2(floor(az / azCell), floor(el / elCell)) + s.seed);
   float lit = step(1.0 - s.lights * 0.55, n);
-  vec3 warm = vec3(1.0, 0.72, 0.42);
-  vec3 cool = vec3(0.78, 0.86, 1.0);
-  vec3 c = mix(warm, cool, hash12(vec2(s.seed, floor(el * 300.0))));
+  // A building shares a color temperature across floors. Randomizing
+  // every window washes out the color when the reflection blurs.
+  vec3 warm = vec3(1.35, 0.64, 0.21);
+  vec3 cool = vec3(0.81, 0.91, 1.0);
+  vec3 c = mix(warm, cool, smoothstep(0.67, 0.98, hash12(vec2(s.seed, 1.75))));
   // Waterfront lamps along the base.
-  float lamps = step(0.93, hash12(vec2(floor(az * 10.0), s.seed))) * (1.0 - smoothstep(0.0, 0.0015, abs(el + 4.0 / s.dist)));
-  return c * (lit * 0.9 + lamps * 0.7);
+  float lamps = step(0.93, hash12(vec2(floor(az * 10.0), s.seed))) * (1.0 - smoothstep(0.0, 0.0015, abs(el - 4.0 / s.dist)));
+  return c * lit * 0.9 + vec3(1.0, 0.39, 0.084) * lamps * 3.1;
 }
 
 `;
 
 // The sky's own light in direction d, from the atmosphere map plus night
-// sky, city glow and haze.
+// sky and haze.
 export const SKY_BASE = /* glsl */ `
 vec2 skyMapUv(vec3 d) {
   float az = atan(d.x, -d.z);
@@ -235,13 +240,16 @@ vec2 skyMapUv(vec3 d) {
 vec3 skyBase(vec3 d, vec2 uv) {
   float h = d.y;
   vec3 sky = texture(uAtmo, uv).rgb;
-  sky += uNightColor * (0.55 + 0.45 * (1.0 - h)) + uGlowColor * exp(-h * 6.0);
+  sky += uNightColor * (0.55 + 0.45 * (1.0 - h));
   sky = mix(sky, uHazeColor, uHaze * exp(-h * 3.0));
   sky += vec3(0.5, 0.55, 0.7) * uFlash * 0.2;
   return sky;
 }
 
-vec3 shoreColor(vec3 col, vec3 sky, vec3 d, float azDeg, float el) {
+vec3 shoreColor(vec3 col, vec3 d, float azDeg, float el) {
+  // Near the shore the light scatters below the cloud deck. Add it
+  // after cloud cover so even a fully overcast night has a lit horizon.
+  col += uGlowColor * exp(-10.0 * d.y);
   Shore s = shore(azDeg, el);
   if (s.cover <= 0.0) return col;
   // Facades face the pier (east-ish): lit by a morning sun, dark against a sunset.
@@ -266,7 +274,7 @@ vec3 shoreColor(vec3 col, vec3 sky, vec3 d, float azDeg, float el) {
   facade += cityLight(azDeg, el, s) * uCityLights;
   // Distance haze, thicker when visibility drops.
   float aerial = 1.0 - exp(-s.dist * uShoreHaze);
-  return mix(col, mix(facade, sky, aerial), s.cover);
+  return mix(col, mix(facade, col, aerial), s.cover);
 }
 `;
 
@@ -297,7 +305,7 @@ void main() {
   vec4 cl = clouds(d, sky);
   vec3 col = mix(sky, cl.rgb, cl.a);
   // The shore fades into whatever is behind it: cloud deck or clear sky.
-  col = shoreColor(col, col, d, degrees(az), el);
+  col = shoreColor(col, d, degrees(az), el);
   fragColor = vec4(col, 1.0);
 }
 `;
@@ -375,7 +383,7 @@ void main() {
   vec4 cl = clouds(da, sky);
   col = mix(col, cl.rgb, cl.a);
   float az = atan(da.x, -da.z);
-  col = shoreColor(col, col, da, degrees(az < 0.0 ? az + TAU : az), asin(da.y));
+  col = shoreColor(col, da, degrees(az < 0.0 ? az + TAU : az), asin(da.y));
   fragColor = vec4(col, 1.0);
 }
 `;

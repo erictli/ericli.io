@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { PIER, WATER_WIND_FROM, fetchForWind, type WaterConditions } from "../conditions";
+import { PIER, fetchForWind, type WaterConditions } from "../conditions";
 import { Passes, noiseTexture } from "@/lib/vignettes/gpgpu";
 import { Ocean, CASCADE_SIZES, significantHeight, type SeaState } from "./ocean";
 import { Ripples } from "./ripples";
@@ -25,28 +25,26 @@ export interface EngineOptions {
   onInteract?: () => void;
 }
 
-/**
- * The shot: a long lens from the rail, looking down at the water a few boat
- * lengths out. The frame is square, so the vertical field of view is the
- * whole story.
- */
 // Sun sparkles: how bright one gets at its peak, as a multiple of the
 // frame's mid-gray; how many pixels across the cells that hold them are; and
 // the smallest a cell gets on the water (a facet, meters), which makes the
 // close ones bigger and softer.
 const SPARKLE = { peak: 36, cellPx: 2.2, facet: 0.02 };
 
+// Look a little farther out over the water to foreshorten the wave faces.
+// Keep the projection fixed as the wind turns. The fan, raycaster and
+// glitter footprints all need to see the same horizontal field of view.
 const LENS = {
-  fovDeg: 26,
-  /** Anamorphic squeeze: the horizontal field of view is this much narrower
-   *  than the vertical, so crests stretch across the frame. */
-  stretch: 1.4,
+  horizontalStretch: 1.46,
+  fovDeg: 17.8,
   /** How far below the horizon the top of the frame sits, degrees. */
-  topBelowHorizonDeg: 8,
-  /** Ground distance in focus, meters; nearer and farther go soft. */
-  focus: 9.5,
+  topBelowHorizonDeg: 4.3,
+  /** Focus distance at mean water level, in meters. */
+  focus: 12.1,
+  /** Compensate for the faster apparent motion of a tighter crop. */
+  waveRate: 0.78,
   /** Handheld drift, as a multiple of a comfortable resting hand (0 = locked off). */
-  handheld: 1,
+  handheld: 0.22,
 };
 
 const smoothstep = (a: number, b: number, x: number) => {
@@ -58,8 +56,11 @@ const smoothstep = (a: number, b: number, x: number) => {
 interface Smoothed {
   timeMs: number;
   windSpeed: number;
-  windX: number;
-  windZ: number;
+  windAngle: number;
+  level: number;
+  east: number;
+  north: number;
+  directNormal?: number;
   gusts: number;
   cloudCover: number;
   rain: number;
@@ -69,14 +70,16 @@ interface Smoothed {
 }
 
 function targetsFrom(c: WaterConditions): Smoothed {
-  // Always the pier's best wind (see WATER_WIND_FROM), not the real one.
-  const toward = THREE.MathUtils.degToRad(WATER_WIND_FROM + 180);
+  const toward = THREE.MathUtils.degToRad(c.windDirection + 180);
   const snow = c.precipitationType === "snow";
   return {
     timeMs: c.time.getTime(),
     windSpeed: Math.max(c.windSpeed, 0),
-    windX: Math.sin(toward),
-    windZ: -Math.cos(toward),
+    windAngle: toward,
+    level: THREE.MathUtils.clamp(c.waterLevel ?? 0, -1.5, 1.5),
+    east: c.current?.east ?? 0,
+    north: c.current?.north ?? 0,
+    directNormal: c.directNormal,
     gusts: Math.max(c.windGusts, c.windSpeed),
     cloudCover: THREE.MathUtils.clamp(c.cloudCover / 100, 0, 1),
     rain: snow ? 0 : Math.max(c.precipitation, 0),
@@ -95,9 +98,9 @@ function visibleExtent(headingRad: number, pitchDeg: number, maxAspect: number):
   const top = rad(-(pitchDeg + half + margin));
   // Waves shift the surface half a meter or so; at the near corner that is
   // several degrees of the frame.
-  const rMin = Math.max(PIER.eyeHeight / Math.tan(bottom) - 2.5, 1);
-  const rMax = PIER.eyeHeight / Math.tan(top) * 1.1 + 2;
-  const halfAngle = Math.atan((Math.tan(rad(half)) * maxAspect) / LENS.stretch / Math.cos(bottom)) + rad(5);
+  const rMin = Math.max((PIER.eyeHeight - 1.5) / Math.tan(bottom) - 2.5, 1);
+  const rMax = (PIER.eyeHeight + 1.5) / Math.tan(top) * 1.1 + 2;
+  const halfAngle = Math.atan((Math.tan(rad(half)) * maxAspect) / (LENS.horizontalStretch * Math.cos(bottom))) + rad(5);
   return { headingRad, halfAngle, rMin, rMax };
 }
 
@@ -107,7 +110,7 @@ export class WaterEngine {
   private readonly glow: GlowPass;
   private readonly meter: MeterPass;
   /** Luminance the frame is exposed to: a camera's mid-gray. */
-  meterKey = 0.26;
+  meterKey = 0.202;
   /** Between the log-average (0) and the mean (1); past 1, glittery scenes
    *  meter darker still, the way a phone exposes for a sunset. */
   meterContrast = 1.5;
@@ -138,6 +141,7 @@ export class WaterEngine {
   private elapsed = 0;
   private frameCount = 0;
   private ready = false;
+  private readonly travel = new THREE.Vector2();
   private cloudOffset = new THREE.Vector2(3.7, 1.2);
 
   private lastSunDir = new THREE.Vector3(0, -2, 0);
@@ -191,7 +195,7 @@ export class WaterEngine {
 
     this.passes = new Passes(this.renderer);
     this.noise = noiseTexture();
-    // 128² per tile is plenty at this framing; the three tiles overlap in scale.
+    // 128² per tile at this framing, split across four overlapping scales.
     const oceanSize = 128;
     this.ocean = new Ocean(this.passes, oceanSize, floatType, anisotropy);
     this.ripples = new Ripples(this.passes, 256, 28, floatType, anisotropy);
@@ -213,12 +217,15 @@ export class WaterEngine {
     this.meter = new MeterPass();
     this.composer.addPass(this.meter);
     this.dof = new DepthOfFieldPass(this.camera);
-    this.dof.uniforms.uFocus.value = LENS.focus;
+    this.dof.uniforms.uNearBlur.value = 0.5;
     this.composer.addPass(this.dof);
     this.glow = new GlowPass();
     this.composer.addPass(this.glow);
     this.composer.addPass(new OutputPass());
     this.lens = new LensPass();
+    this.lens.uniforms.uFringe.value = 0.00045;
+    this.lens.uniforms.uGrain.value = 0.006;
+    this.lens.uniforms.uVignette.value = 0.12;
     this.composer.addPass(this.lens);
 
     const u = this.surface.material.uniforms;
@@ -291,65 +298,66 @@ export class WaterEngine {
     this.frameCount++;
     this.trackPerformance(dt);
     this.ease(dt);
+    const c = this.current;
+    this.camera.position.y = PIER.eyeHeight - c.level;
+    // Keep the in-focus band in the same place as the tide rises and falls.
+    this.dof.uniforms.uFocus.value = LENS.focus * (this.camera.position.y / PIER.eyeHeight);
     this.aimCamera(this.elapsed);
 
-    const c = this.current;
-    const windSpeed = c.windSpeed;
-    const windDir = new THREE.Vector2(c.windX, c.windZ);
-    if (windDir.lengthSq() < 1e-6) windDir.set(1, 0);
-    windDir.normalize();
-    const windFrom = (THREE.MathUtils.radToDeg(Math.atan2(windDir.x, -windDir.y)) + 180 + 360) % 360;
-
-    // ---- Sea state
-    // Open-water fetch laws overshoot in the harbor: tidal currents, shallows
-    // and ferry wakes keep the chop short, but also make it steep, so the
-    // heights come back up.
-    const fetch = Math.min(fetchForWind(windFrom) * 0.32, 4000);
-    // A harbor never goes glassy: ferry and boat wakes and waves off the
-    // bulkheads keep up a short, crossing chop with pointed crests when the
-    // wind can't. So light air keeps a floor of the chop a 7–8 mph breeze
-    // raises, less orderly and more reflected than a wind sea. It is all
-    // wind sea by 11 mph.
-    const calm = 1 - smoothstep(2, 5, windSpeed);
+    // Estimate the weaker drift behind the piles from the channel prediction.
+    // Use it consistently for surface transport, relative wind and touch rings.
+    const flow = new THREE.Vector2(c.east, -c.north).multiplyScalar(0.27);
+    // Advect the surface and touch rings together, but use the physical
+    // current below to calculate relative wind.
+    const drift = flow.clone().multiplyScalar(LENS.waveRate);
+    this.travel.addScaledVector(drift, dt);
+    const air = new THREE.Vector2(Math.sin(c.windAngle), -Math.cos(c.windAngle));
+    const windFrom = THREE.MathUtils.radToDeg(c.windAngle) - 180;
+    const fetch = fetchForWind(windFrom);
+    // The wind at the surface is relative to the moving water. A cross
+    // current turns the ripples but doesn't turn the rain or clouds.
+    const against = -flow.dot(air);
+    const relative = air.clone().multiplyScalar(c.windSpeed).sub(flow);
+    const windSpeed = relative.length();
+    const windDir = windSpeed > 0.01 ? relative.normalize() : air;
+    const calm = 1 - smoothstep(0.6, 4, windSpeed);
+    const exposedFetch = smoothstep(100, 1500, fetch);
+    const opposing = THREE.MathUtils.clamp(against, -0.9, 0.9);
+    // Strong wind across the harbor adds a short crossing sea. Keep a
+    // base of longer incoming waves underneath it so the two directions
+    // stay distinct even when the local wind has very little fetch.
+    const swellDir = new THREE.Vector2(0.96, -0.28);
+    const crosswind = (1 - windDir.dot(swellDir) ** 2) * smoothstep(2.6, 6.6, windSpeed);
+    const breeze = 1 - smoothstep(2.4, 4.8, windSpeed);
+    const shelter = THREE.MathUtils.lerp(0.32, 1, smoothstep(20, 340, fetch));
     const sea: SeaState = {
-      windU: Math.max(windSpeed, THREE.MathUtils.lerp(3.4, windSpeed, 1 - calm), 0.6),
+      windU: Math.max(0.6, windSpeed),
       fetch,
       windDir,
-      windAmp: Math.max(smoothstep(2.0, 4.5, windSpeed), 0.4 * calm),
-      // Some of it bounced off the seawalls, but not so much that it stands
-      // and bobs in place instead of running.
-      reflect: THREE.MathUtils.lerp(0.08, 0.18, calm),
-      // Wakes and leftover swell: what moves the water when the wind doesn't,
-      // and a cross sea the wind waves bury as they grow.
-      swellAmp: 0.08 * (1 - 0.5 * smoothstep(4, 10, windSpeed)),
-      swellDir: new THREE.Vector2(0.96, -0.28),
-      // The steepening is for the chop that has had a kilometer or so to
-      // build. Wavelets off a short fetch are young and steep already, and
-      // light air raises nothing worth steepening.
-      amplitude:
-        1.15 +
-        0.75 * smoothstep(150, 700, fetch) * (1 - 0.65 * smoothstep(1500, 4000, fetch)) * smoothstep(2, 5, windSpeed),
-      // The chop's own short waves only: light air raises no ripples of its
-      // own, and without them the chop reads as waves, not a hatch of lines.
-      rollOff: THREE.MathUtils.lerp(60, 35, calm),
-      // Long-crested once the sea has grown: wind waves run in ridges, not
-      // humps. A young sea off a short fetch is a jumble.
-      spreadMin:
-        THREE.MathUtils.lerp(6, 25, smoothstep(200, 800, fetch)) *
-        THREE.MathUtils.lerp(1, 0.4, smoothstep(8, 14, windSpeed)) *
-        THREE.MathUtils.lerp(1, 0.55, calm),
-      ripple: 0.00007 * smoothstep(1.2, 4, windSpeed) * (1 + 3.0 * smoothstep(5, 12, windSpeed)),
-      // Crests pinch to points and troughs open out flat, like real wind
-      // waves, without lifting the crests any higher (lifting them made the
-      // sea bob like a pot). Eased back in a gale, whose crests already fold
-      // over into foam.
-      choppiness: 1.45 + 0.3 * smoothstep(1.5, 6, windSpeed) - 0.45 * smoothstep(9, 15, windSpeed),
-      // Whitecaps where the surface folds: none in a breeze, everywhere in a gale.
-      foamBias: THREE.MathUtils.lerp(-0.45, 0.42, smoothstep(4.5, 13, windSpeed)),
-      foamHalfLife: 1.4,
+      windAmp: smoothstep(0.55, 3.6, windSpeed) * shelter * (1 + 0.24 * breeze - 0.48 * crosswind),
+      reflect: 0.08 + 0.16 * (1 - exposedFetch) + 0.08 * calm,
+      // A low crossing wake remains even in the lee of the pier.
+      swellAmp: 0.105 + 0.03 * Math.min(1, flow.length()) + 0.11 * crosswind,
+      swellDir,
+      // Steeper when the current runs upwind, gentler with a following tide.
+      amplitude: 1 + 0.16 * opposing + 0.07 * breeze * exposedFetch,
+      rollOff: THREE.MathUtils.lerp(40, 18, calm),
+      // Long fetch builds more coherent ridges. Keep the short, sheltered
+      // crosswinds irregular so they don't form parallel furrows.
+      spreadMin: THREE.MathUtils.lerp(4, 18, exposedFetch * exposedFetch) * (1 - 0.24 * calm),
+      ripple: 0.00006 * smoothstep(1.65, 5.4, windSpeed) * (1 + 2.8 * smoothstep(5, 12, windSpeed)),
+      // Leave room for compression from boat wakes. Very steep waves
+      // otherwise fold back over one another at crossing crests.
+      choppiness: 2.54 + 0.16 * exposedFetch + 0.22 * opposing - 0.78 * smoothstep(7, 15, windSpeed) - 0.6 * crosswind,
+      foamBias: THREE.MathUtils.lerp(-0.55, 0.31, smoothstep(4, 13, windSpeed)) + 0.08 * opposing,
+      foamHalfLife: 0.88,
     };
-    this.ocean.update(this.elapsed, dt, sea);
-    this.ripples.update(dt);
+    // Phase and foam share one clock. Falling rain, expanding touch
+    // rings and weather transitions still run in real time.
+    const waveTime = this.elapsed * LENS.waveRate;
+    const waveStep = dt * LENS.waveRate;
+    this.ocean.update(waveTime, waveStep, sea);
+    this.ripples.update(dt, drift);
 
     // ---- Light
     const { sunDir, moonDir, moonFraction } = celestial(new Date(c.timeMs));
@@ -372,9 +380,14 @@ export class WaterEngine {
     const moonT = transmittance(moonDir, 4, mieScale);
 
     // Direct light gets through gaps in broken cloud, not through overcast.
-    const sunThrough = Math.max(1 - smoothstep(0.4, 0.93, cover) - 0.02 * wet, 0);
+    const cloudTransmission = Math.max(1 - smoothstep(0.4, 0.93, cover) - 0.02 * wet, 0);
+    // Scale the clear-sky beam by the modeled direct irradiance. Close to
+    // sunrise/sunset a 15-minute sample can straddle the horizon.
+    const beam = c.directNormal === undefined ? cloudTransmission
+      : THREE.MathUtils.clamp(c.directNormal / Math.max(1361 * luminance(sunT), 100), 0, 1);
+    const sunThrough = THREE.MathUtils.lerp(cloudTransmission, beam, smoothstep(0.01, 0.12, sunDir.y));
     const sunIrr = sunT.map((t) => SUN_E * t * sunThrough);
-    const moonIrr = moonT.map((t) => 1.4e-3 * t * moonFraction * sunThrough);
+    const moonIrr = moonT.map((t) => 1.4e-3 * t * moonFraction * cloudTransmission);
 
     const night = smoothstep(-2, -14, THREE.MathUtils.radToDeg(Math.asin(sunDir.y)));
     const moonUp = smoothstep(-0.02, 0.1, moonDir.y);
@@ -383,20 +396,22 @@ export class WaterEngine {
     const nightBase = [0.0007, 0.00095, 0.0017].map(
       (v, i) => v * night + [0.00025, 0.00035, 0.0006][i] * moonUp * moonFraction * night * (1 - overcast),
     );
-    // New York's own light, scattered in the haze and bounced off the clouds.
-    const glow = night * (0.6 + 1.6 * cover + 0.8 * haze);
-    const glowColor = [0.0065 * glow, 0.0038 * glow, 0.002 * glow];
+    // Keep the warm glow low in the sky. Low clouds return more of the
+    // city's light, but in dense fog even that band loses contrast.
+    const glow = night * (0.4 + 1.04 * cover + 0.52 * haze) * (1 - 0.8 * haze * haze);
+    const glowColor = [0.013 * glow, 0.0072 * glow, 0.0032 * glow];
+    const shoreHaze = 4.5 / c.visibility;
     const ambScale = THREE.MathUtils.lerp(0.9, 0.55, overcast) * (1 - 0.45 * wet) * (1 - 0.3 * c.storm);
 
     this.updateLightning(dt, c.storm);
-    const aloft = Math.max(windSpeed * 2.2, 4);
-    this.cloudOffset.addScaledVector(windDir, (-aloft * dt * 0.45) / 1000);
+    const aloft = Math.max(c.windSpeed * 2.2, 4);
+    this.cloudOffset.addScaledVector(air, (-aloft * dt * 0.45) / 1000);
 
     // ---- Sky map: redrawn only when something it shows has changed.
-    const key = [sunDir.x, sunDir.y, sunDir.z, mieScale, cover, haze, wet, c.storm, night]
+    const key = [sunDir.x, sunDir.y, sunDir.z, sunThrough, mieScale, cover, haze, wet, c.storm, night]
       .map((v) => v.toFixed(4))
       .join();
-    if (key !== this.skyKey || this.flash > 0.0005 || this.frameCount === 1) {
+    if (key !== this.skyKey || (cover > 0 && this.frameCount % 8 === 0) || this.flash > 0.0005 || this.frameCount === 1) {
       this.skyKey = key;
       const su = this.sky.uniforms;
       su.uSunDir.value.copy(sunDir);
@@ -415,23 +430,30 @@ export class WaterEngine {
         THREE.MathUtils.lerp(meanSky[2] * ambScale, deck[2], overcast * 0.85),
       );
       const under = night * (0.4 + cover);
-      su.uCloudUnderglow.value.set(0.0045 * under, 0.0026 * under, 0.0014 * under);
-      const hazeLum = THREE.MathUtils.lerp(clearSkyLum * 1.1, luminance(deck) * 0.7, overcast) * (1 - 0.4 * wet) + 0.004 * night;
-      su.uHazeColor.value.set(hazeLum * 0.96, hazeLum, hazeLum * 1.04);
+      su.uCloudUnderglow.value.set(0.003 * under, 0.00325 * under, 0.00445 * under);
+      const hazeLum = THREE.MathUtils.lerp(clearSkyLum * 1.1, luminance(deck) * 0.7, overcast) * (1 - 0.4 * wet);
+      su.uHazeColor.value.set(hazeLum * 0.96 + 0.0044 * night, hazeLum + 0.00385 * night, hazeLum * 1.04 + 0.0039 * night);
       su.uHaze.value = Math.max(haze, overcast * 0.35, wet * 0.5);
       su.uCloudOffset.value.copy(this.cloudOffset);
       su.uFlash.value = this.flash;
       su.uShoreAmbient.value.set(meanSky[0] * ambScale, meanSky[1] * ambScale, meanSky[2] * ambScale);
       su.uShoreSun.value.set(sunIrr[0] / Math.PI, sunIrr[1] / Math.PI, sunIrr[2] / Math.PI);
-      su.uShoreHaze.value = 4.5 / c.visibility;
+      su.uShoreHaze.value = shoreHaze;
       // Windows come on through dusk; by night the city is the brightest thing out there.
-      const lights = 0.3 * smoothstep(3, -8, THREE.MathUtils.radToDeg(Math.asin(sunDir.y)));
+      const lights = 0.85 * smoothstep(3, -8, THREE.MathUtils.radToDeg(Math.asin(sunDir.y)));
       su.uCityLights.value.set(lights, lights, lights);
       this.sky.render(sunMoved || this.frameCount === 1);
     }
 
     // ---- Water
     const wu = this.surface.material.uniforms;
+    wu.uTravel.value.copy(this.travel);
+    // Overcast skylight brings out the green-gray backscatter of the river.
+    const diffuse = overcast * (1 - night);
+    wu.uWaterColor.value.set(0.014, 0.025 + 0.013 * diffuse, 0.024 + 0.006 * diffuse);
+    wu.uPinch.value = 3.94 + 0.24 * opposing - 0.57 * exposedFetch - 0.55 * crosswind + 0.24 * breeze;
+    wu.uWake.value = (0.96 + 0.09 * Math.min(1, flow.length())) * (1 - 0.32 * smoothstep(5, 11, windSpeed));
+    wu.uFoamAmount.value = smoothstep(4, 9, windSpeed);
     for (let i = 0; i < 4; i++) {
       if (i < 3) wu[`uDisp${i}`].value = this.ocean.displacement(i);
       wu[`uSlope${i}`].value = this.ocean.slopes(i);
@@ -439,13 +461,16 @@ export class WaterEngine {
     // How tall the long waves run, for bunching the short ones onto their crests.
     const peakOmega = 22 * Math.cbrt((9.81 * 9.81) / (sea.windU * fetch));
     const peakLambda = (2 * Math.PI * 9.81) / (peakOmega * peakOmega);
-    const longWind = significantHeight(sea.windU, fetch) * sea.windAmp * smoothstep(1.5, 4, peakLambda);
+    const longWind = significantHeight(sea.windU, fetch) * Math.sqrt(sea.windAmp) * smoothstep(1.5, 4, peakLambda);
     const longSwell = significantHeight(7, 4000) * Math.sqrt(sea.swellAmp);
     const hsLong = sea.amplitude * Math.hypot(longWind, longSwell);
     const grown = smoothstep(2.5, 6, windSpeed);
-    wu.uCrestK.value = (0.7 * grown) / Math.max(hsLong, 0.04);
-    wu.uLean.value = 0.45 * grown;
-    wu.uFaceK.value = 3.5 * grown;
+    // Even a light breeze can ruffle the windward side of a swell. In
+    // short fetch, gather the small ripples before a wind sea has grown.
+    const sheltered = (1 - exposedFetch) * smoothstep(1.3, 3, windSpeed) * (1 - grown);
+    wu.uCrestK.value = (0.68 * grown + 0.42 * sheltered) / Math.max(hsLong, 0.04);
+    wu.uLean.value = 0.36 * grown;
+    wu.uFaceK.value = 2.56 * grown + 1.52 * sheltered;
     wu.uSunDir.value.copy(sunDir);
     wu.uSunIrr.value.fromArray(sunIrr);
     // Whenever the sun reaches the water, its light off the smallest facets
@@ -460,25 +485,32 @@ export class WaterEngine {
     wu.uSparkleFrame.value.set(
       Math.sin(this.headingRad),
       -Math.cos(this.headingRad),
-      (SPARKLE.cellPx * pxAngle) / LENS.stretch,
+      (SPARKLE.cellPx * pxAngle) / LENS.horizontalStretch,
       SPARKLE.cellPx * pxAngle * 1.15,
     );
     wu.uMoonDir.value.copy(moonDir);
     wu.uMoonIrr.value.fromArray(moonIrr);
+    // Approximate waterfront lights about a kilometer away. Use the
+    // same visibility loss as the shore in the reflected sky.
+    wu.uHarborIrr.value = 0.0021 * night * Math.exp(-1000 * shoreHaze);
     wu.uBaseVar.value = 0.00002 + 0.00002 * Math.pow(windSpeed, 1.1);
     wu.uWindDir.value.copy(windDir);
     wu.uWindSpeed.value = windSpeed;
-    const gustRatio = (c.gusts - windSpeed) / Math.max(windSpeed, 0.5);
+    // Integrate the gusts' travel. Multiplying a new wind speed by the full
+    // elapsed time would race the rough patches across the view on refresh.
+    wu.uGustTravel.value += waveStep * Math.max(windSpeed, 1) * 0.8;
+    const gustRatio = (c.gusts - c.windSpeed) / Math.max(c.windSpeed, 0.5);
     // Light air is the patchiest: glassy stretches between cat's paws.
-    wu.uGustiness.value = THREE.MathUtils.clamp(Math.max(gustRatio * 0.9, 0.85 - smoothstep(1, 5, windSpeed) * 0.6), 0, 1);
-    wu.uTime.value = this.elapsed;
+    wu.uGustiness.value = THREE.MathUtils.clamp(Math.max(gustRatio * 0.48, 0.35 - smoothstep(1, 5, windSpeed) * 0.22), 0, 0.55);
+    wu.uWaveTime.value = waveTime;
+    this.surface.setTime(this.elapsed);
     wu.uRain.value = THREE.MathUtils.clamp(Math.sqrt(c.rain / 12), 0, 1);
     wu.uFogDensity.value = 3.2 / c.visibility;
     wu.uFlash.value = this.flash;
     // Auto white balance, eased off after dark: phones keep the city's glow warm.
-    wu.uWhiteBalance.value = 0.7 * (1 - 0.75 * night);
+    wu.uWhiteBalance.value = 0.57 * (1 - 0.77 * night);
     // Spindrift: foam torn into streaks down the wind in a near gale.
-    wu.uStreaks.value = 0.7 * smoothstep(9, 16, windSpeed);
+    wu.uStreaks.value = 0.46 * smoothstep(9, 16, windSpeed);
     // Broken cloud throws shadows; overcast is all shadow and none.
     wu.uCloudShadow.value = 0.85 * smoothstep(0.1, 0.45, cover) * (1 - smoothstep(0.75, 0.97, cover)) * (1 - night);
     wu.uCloudDrift.value.copy(this.cloudOffset).multiplyScalar(0.9);
@@ -491,9 +523,9 @@ export class WaterEngine {
       time: this.elapsed,
       camera: this.camera,
       viewportHeight: this.renderer.domElement.height,
-      rate: c.snow > 0 ? c.snow : c.rain,
-      snow: c.snow > 0,
-      wind: windDir.clone().multiplyScalar(windSpeed),
+      rate: Math.max(c.rain, c.snow),
+      snow: c.snow > c.rain,
+      wind: air.multiplyScalar(c.windSpeed),
       light: new THREE.Color(lightLum, lightLum * 1.02, lightLum * 1.06),
     });
 
@@ -503,14 +535,15 @@ export class WaterEngine {
     const sceneLum =
       skyLum * THREE.MathUtils.lerp(1, 0.55, overcast) * (1 - 0.35 * wet) + luminance(nightBase) + 0.35 * luminance(glowColor);
     // Capped, so a night harbor stays dark water with bright lights in it.
-    const guess = Math.min(0.62 / Math.pow(Math.max(sceneLum, 1e-5), 0.8), 30);
+    const maxExposure = 45;
+    const guess = Math.min(0.62 / Math.pow(Math.max(sceneLum, 1e-5), 0.8), maxExposure);
     // The real meter: a phone pointed at the water exposes for the water, so
     // an overcast harbor comes out mid-gray, not a dark mirror of a dim sky.
     const measured = this.meter.value;
     const contrast = Math.max(this.meter.mean / measured, 1);
     const midGray = this.meterKey / Math.pow(contrast, this.meterContrast);
     const wanted = Number.isFinite(measured)
-      ? THREE.MathUtils.clamp(midGray / Math.max(measured, 1e-6), guess * this.meterBounds[0], Math.min(guess * this.meterBounds[1], 30))
+      ? THREE.MathUtils.clamp(midGray / Math.max(measured, 1e-6), guess * this.meterBounds[0], Math.min(guess * this.meterBounds[1], maxExposure))
       : guess;
     this.exposure = this.frameCount === 1 || !Number.isFinite(this.exposure) ? wanted : this.exposure + (wanted - this.exposure) * (1 - Math.exp(-dt / 1.0));
     const exposure = this.exposure;
@@ -534,8 +567,13 @@ export class WaterEngine {
     const diff = t.timeMs - c.timeMs;
     c.timeMs = Math.abs(diff) < 1000 || Math.abs(diff) > 90 * 60_000 ? t.timeMs : c.timeMs + diff * k(0.35);
     c.windSpeed += (t.windSpeed - c.windSpeed) * k(1.2);
-    c.windX += (t.windX - c.windX) * k(1.5);
-    c.windZ += (t.windZ - c.windZ) * k(1.5);
+    const angle = t.windAngle - c.windAngle;
+    c.windAngle += Math.atan2(Math.sin(angle), Math.cos(angle)) * k(3);
+    c.level += (t.level - c.level) * k(6);
+    c.east += (t.east - c.east) * k(3);
+    c.north += (t.north - c.north) * k(3);
+    c.directNormal = t.directNormal === undefined || c.directNormal === undefined
+      ? t.directNormal : c.directNormal + (t.directNormal - c.directNormal) * k(1.5);
     c.gusts += (t.gusts - c.gusts) * k(1.2);
     c.cloudCover += (t.cloudCover - c.cloudCover) * k(0.8);
     c.rain += (t.rain - c.rain) * k(0.8);
@@ -582,12 +620,15 @@ export class WaterEngine {
   private resize() {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
-    this.camera.aspect = w / h / LENS.stretch;
+    this.camera.aspect = w / h / LENS.horizontalStretch;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(w, h);
+    // Keep the far water soft even in the short mobile view. Scale the
+    // radius in render pixels without moving the band that's in focus.
+    this.dof.uniforms.uFarBlur.value = 14 * THREE.MathUtils.clamp(this.renderer.domElement.height / 800, 0.89, 1.26);
   }
 
   private trackPerformance(dt: number) {
@@ -620,17 +661,13 @@ export class WaterEngine {
     return this.raycaster.ray.intersectPlane(this.waterPlane, p);
   }
 
-  /** Something small dropped in: a brief dimple that rings outward. */
+  /** Store the impact relative to the current so the rings drift with the waves. */
   private drop(p: THREE.Vector3) {
     if (!this.ripples.contains(p.x, p.z, 1) && !this.ripples.active) {
       this.ripples.placeAt(p.x, p.z);
     }
-    // Scale with distance so a far-off ring still reads on screen.
-    const dist = p.distanceTo(this.camera.position);
-    const scale = THREE.MathUtils.clamp(dist / 12, 0.8, 2);
-    // A pebble: a small, shallow dimple whose energy sits in short waves, so
-    // the rings are fine and quick rather than one slow heave.
-    this.ripples.add({ x: p.x, z: p.z, amplitude: -0.2 * scale, radius: 0.16 * scale });
+    const scale = THREE.MathUtils.clamp(Math.sqrt(p.distanceTo(this.camera.position) / 12), 0.92, 1.85);
+    this.surface.tap(p.x - this.travel.x, p.z - this.travel.y, this.elapsed, scale);
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -660,8 +697,8 @@ export class WaterEngine {
       this.ripples.add({
         x: this.pointer.x + dx * t,
         z: this.pointer.z + dz * t,
-        amplitude: -0.03 - 0.012 * speed,
-        radius: 0.14,
+        amplitude: -0.012 - 0.0035 * speed,
+        radius: 0.115,
       });
     }
     this.pointer = { id: e.pointerId, x: p.x, z: p.z, t: this.elapsed };

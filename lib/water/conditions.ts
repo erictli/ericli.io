@@ -8,7 +8,7 @@ export const PIER = {
   /** Compass heading the camera faces: out across the harbor toward the Statue of Liberty and Jersey City. */
   heading: 258,
   /** Eye height above the water, meters. */
-  eyeHeight: 4,
+  eyeHeight: 3.35,
 };
 
 export type PrecipitationType = "rain" | "snow";
@@ -33,6 +33,12 @@ export interface WaterConditions {
   precipitationType: PrecipitationType;
   /** Meters. */
   visibility: number;
+  /** Instantaneous direct normal irradiance at the surface, W/m². */
+  directNormal?: number;
+  /** The Battery, meters above mean sea level. */
+  waterLevel?: number;
+  /** Predicted tidal current at Brooklyn Bridge in m/s. */
+  current?: { east: number; north: number };
   /** A thunderstorm is in progress (WMO weather codes 95–99). */
   thunderstorm: boolean;
 }
@@ -40,49 +46,24 @@ export interface WaterConditions {
 // ---- Harbor geography --------------------------------------------------------
 
 /**
- * Open water upwind of the pier, km, by the direction the wind comes from.
- * Wind waves grow with fetch, so a southwest breeze off the Upper Bay builds
- * real chop while the same wind from Brooklyn behind the pier barely ruffles
- * the surface.
+ * Effective fetch in meters every 10° clockwise from north. Cast rays from
+ * 20 m out along the view to the NYC shoreline (NYC Borough Boundaries,
+ * water excluded), capped at 4.4 km toward NJ. Average over ±15° with
+ * triangular weights so a narrow opening between piers isn't open sea.
+ * https://a841-dotweb01.nyc.gov/arcgis/rest/services/GAZETTEER/Borough_Boundaries/MapServer/0
  */
-const FETCH_KM: [number, number][] = [
-  [0, 1.4], // East River, up toward the bridges
-  [30, 0.9],
-  [60, 0.2], // Brooklyn Heights, directly behind
-  [90, 0.1],
-  [130, 0.2],
-  [160, 0.6], // Atlantic Basin and Red Hook
-  [185, 2.2], // Buttermilk Channel
-  [210, 8],
-  [228, 10], // Upper Bay, out to the Verrazzano
-  [245, 6],
-  [270, 2.6], // past Governors Island to Jersey City
-  [300, 3.2], // mouth of the Hudson
-  [330, 0.9], // Lower Manhattan
-  [360, 1.4],
+const FETCH_M = [
+  765, 832, 913, 978, 653, 163, 35, 23, 21,
+  25, 37, 85, 142, 158, 169, 195, 207, 191,
+  173, 162, 157, 747, 1826, 1900, 2650, 3821, 2928,
+  1243, 751, 690, 650, 573, 520, 511, 601, 698,
 ];
 
-/**
- * The wind the water is drawn for, whatever the real one is: southwest, up
- * the Upper Bay from the Verrazzano, the longest fetch the pier has, so the
- * waves come in long and run toward the camera at an angle. From Brooklyn or
- * down the East River the real sea is a short, crossing chop that reads as
- * lumps from the rail. The real direction still goes in the words.
- */
-export const WATER_WIND_FROM = 225;
-
 export function fetchForWind(fromDegrees: number): number {
-  const d = ((fromDegrees % 360) + 360) % 360;
-  for (let i = 0; i < FETCH_KM.length - 1; i++) {
-    const [a, fa] = FETCH_KM[i];
-    const [b, fb] = FETCH_KM[i + 1];
-    if (d >= a && d <= b) {
-      const t = (d - a) / (b - a);
-      // Interpolate in log space: fetch spans two orders of magnitude.
-      return Math.exp(Math.log(fa) + (Math.log(fb) - Math.log(fa)) * t) * 1000;
-    }
-  }
-  return 1000;
+  const sector = (((fromDegrees % 360) + 360) % 360) / 10;
+  const i = Math.floor(sector);
+  const a = FETCH_M[i], b = FETCH_M[(i + 1) % FETCH_M.length];
+  return a * Math.pow(b / a, sector - i);
 }
 
 // ---- Units and labels --------------------------------------------------------
@@ -169,7 +150,7 @@ export function defaultConditions(time: Date): WaterConditions {
   return {
     time,
     windSpeed,
-    windDirection: WATER_WIND_FROM,
+    windDirection: 225,
     windGusts: windSpeed * 1.4,
     cloudCover: 30,
     precipitation: 0,

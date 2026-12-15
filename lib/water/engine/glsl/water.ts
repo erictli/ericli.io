@@ -1,9 +1,13 @@
 import { BICUBIC, COMMON, NOISE, TEX_NOISE } from "@/lib/vignettes/glsl/common";
 
+export const MAX_TAPS = 6;
+export const TAP_SECONDS = 2.4;
+
 const RIPPLE_UNIFORMS = /* glsl */ `
 uniform highp sampler2D uRipple;
 uniform vec4 uRippleRect; // origin x, origin z, 1 / size, texels across
 uniform float uRippleOn;
+uniform vec2 uTravel;
 
 float rippleFade(vec2 uv) {
   vec2 e = smoothstep(0.0, 0.1, uv) * (1.0 - smoothstep(0.9, 1.0, uv));
@@ -28,22 +32,52 @@ out vec3 vWorld;
 out vec2 vXZ;
 out float vHeight;
 out float vCrest;
+out vec2 vWakeSlope;
+out vec3 vCompression;
+uniform float uWaveTime;
+uniform float uWake;
+uniform float uPinch;
+
+// A train of dispersing crests from boat traffic. Three neighboring wave
+// numbers travel at their own frequencies. The group moves at about half
+// the speed of each crest. Carry the horizontal displacement through
+// to the normal. The symmetric Jacobian needs only xx, xz and zz.
+vec3 wake(vec2 xz, vec2 dir, float k, float amplitude, float offset) {
+  vec3 ks = k * vec3(0.89, 1.0, 1.13);
+  // Slightly divergent rays give each group a finite width. A single
+  // direction produces identical edges running across the whole view.
+  vec3 spread = vec3(-0.114, 0.0, 0.081);
+  vec3 along = sqrt(1.0 - spread * spread);
+  vec3 dx = along * dir.x - spread * dir.y;
+  vec3 dz = along * dir.y + spread * dir.x;
+  vec3 phase = ks * (dx * xz.x + dz * xz.y) - sqrt(GRAVITY * ks) * uWaveTime + offset;
+  vec3 weights = uWake * amplitude * vec3(0.28, 0.5, 0.22);
+  vec3 s = sin(phase) * weights;
+  vec3 c = cos(phase) * weights;
+  vWakeSlope -= vec2(dot(s * ks, dx), dot(s * ks, dz));
+  vCompression += uPinch * vec3(dot(c * ks, dx * dx), dot(c * ks, dx * dz), dot(c * ks, dz * dz));
+  return vec3(-uPinch * dot(s, dx), c.x + c.y + c.z, -uPinch * dot(s, dz));
+}
 
 float lodFor(float spacing, float L) { return max(log2(spacing * uTexN / L), 0.0); }
 
 void main() {
-  vec2 xz = position.xz;
-  float dist = length(vec3(xz.x, 0.0, xz.y) - cameraPosition);
+  vec2 xz = position.xz - uTravel;
+  float dist = length(position - cameraPosition);
   float spacing = max(dist * uSpacing, 0.005);
   vec3 d0 = textureSmooth(uDisp0, xz / uCascadeL.x, uTexN, lodFor(spacing, uCascadeL.x)).xyz;
+  vWakeSlope = vec2(0.0);
+  vCompression = vec3(0.0);
+  vec3 boat = wake(xz, vec2(0.96, -0.28), 2.04, 0.036, 1.3);
+  boat += wake(xz, vec2(0.9165, 0.4), 3.28, 0.013, 3.6);
   // Short waves bunch up on the crests of the long ones and stretch out in
   // the troughs, which is what makes a crest read as a sharp, busy line.
-  float crest = clamp(1.0 + uCrestK * d0.y, 0.5, 1.6);
+  float crest = clamp(1.0 + uCrestK * (d0.y + boat.y), 0.5, 1.6);
   vec3 d1 = textureSmooth(uDisp1, xz / uCascadeL.y, uTexN, lodFor(spacing, uCascadeL.y)).xyz;
   vec3 d2 = textureSmooth(uDisp2, xz / uCascadeL.z, uTexN, lodFor(spacing, uCascadeL.z)).xyz;
-  vec3 d = d0 + (d1 + d2) * mix(1.0, crest, 0.6);
+  vec3 d = boat + d0 + (d1 + d2) * mix(1.0, crest, 0.6);
   if (uRippleOn > 0.5) {
-    vec2 ruv = (xz - uRippleRect.xy) * uRippleRect.z;
+    vec2 ruv = (position.xz - uRippleRect.xy) * uRippleRect.z;
     if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
       float lod = max(log2(spacing * uRippleRect.w * uRippleRect.z), 0.0);
       d.y += textureSmooth(uRipple, ruv, uRippleRect.w, lod).x * rippleFade(ruv);
@@ -52,7 +86,7 @@ void main() {
   // Wind waves lean downwind: the front face steepens and the back face
   // eases off, the way a crest looks just before it breaks.
   d.xz += uWindDir * d.y * uLean;
-  vec3 world = vec3(xz.x, 0.0, xz.y) + d;
+  vec3 world = position + d;
   vWorld = world;
   vXZ = xz;
   vHeight = d.y;
@@ -71,6 +105,8 @@ in vec3 vWorld;
 in vec2 vXZ;
 in float vHeight;
 in float vCrest;
+in vec2 vWakeSlope;
+in vec3 vCompression;
 layout(location = 0) out highp vec4 fragColor;
 
 uniform highp sampler2D uDisp0;
@@ -92,13 +128,18 @@ uniform vec3 uSunDir;
 uniform vec3 uSunIrr;
 uniform vec3 uMoonDir;
 uniform vec3 uMoonIrr;
+uniform float uHarborIrr;
 uniform vec3 uWaterColor;
 uniform vec3 uScatterColor;
 uniform float uBaseVar;
 uniform vec2 uWindDir;
 uniform float uWindSpeed;
 uniform float uGustiness;
+uniform float uGustTravel;
+uniform float uWaveTime;
 uniform float uTime;
+uniform int uTapCount;
+uniform vec4 uTaps[${MAX_TAPS}]; // center in current coordinates, start time, inverse scale
 uniform float uRain;
 uniform float uFogDensity;
 uniform float uFoamAmount;
@@ -241,7 +282,7 @@ vec3 skyAt(vec3 r, float lod) {
 float gustField(vec2 p, float dist) {
   vec2 w = uWindDir;
   vec2 along = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)));
-  along.x -= uTime * max(uWindSpeed, 1.0) * 0.8;
+  along.x -= uGustTravel;
   float n = tfbm(along * vec2(0.04, 0.06), 3);
   // The fine streaking is sub-pixel past a few meters and would only sparkle.
   float streak = mix(tnoise(along * vec2(0.08, 0.9) + 7.0), 0.5, smoothstep(5.0, 18.0, dist));
@@ -256,7 +297,7 @@ vec2 rainLayer(vec2 p, float cells, float seed) {
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 c = cell + vec2(float(i), float(j));
-      float rate = 0.9 + 0.8 * hash12(c * 1.7 + seed);
+      float rate = 1.35 + 0.85 * hash12(c * 1.7 + seed);
       float phase = uTime * rate + hash12(c + seed * 3.0) * 7.0;
       float drop = floor(phase);
       float age = fract(phase);
@@ -264,20 +305,58 @@ vec2 rainLayer(vec2 p, float cells, float seed) {
       vec2 center = c + hash22(c + drop * 1.3 + seed);
       vec2 dv = q - center;
       float d = length(dv);
-      float x = (d - age * 1.1) * 16.0;
-      float env = (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.0, 6.28, abs(x)));
-      grad += -sin(x) * 16.0 * env * dv / max(d, 1e-4);
+      // A brief pit, then a pair of shallow rings moving away from it.
+      // Cap the radius within the searched cells and soften the wave train
+      // at grazing angles where it falls below a pixel.
+      float x = (d - age * .92) * 23.0;
+      float envelope = (1.0 - age) * (1.0 - smoothstep(2.0, 8.0, abs(x)));
+      float pit = (1.0 - smoothstep(0.0, 0.13, d)) * (1.0 - smoothstep(0.0, 0.18, age));
+      grad += (9.0 * pit - sin(x) * 7.0 * envelope) * dv / max(d, 1e-4);
     }
   }
   return grad * cells;
 }
 
+// A tap makes ripples too fine for the drag simulation's 11 cm grid.
+// Evaluate their slopes directly on the moving water. In deep water
+// the packet travels at about half the speed of each crest. The longer
+// waves move ahead, leaving a few closer-spaced rings on the inside.
+vec2 tapSlope(vec2 p) {
+  const float k = 56.0;
+  float omega = dispersion(k, 12.0);
+  vec2 slope = vec2(0.0);
+  for (int i = 0; i < ${MAX_TAPS}; i++) {
+    if (i >= uTapCount) break;
+    vec4 tap = uTaps[i];
+    vec2 offset = (p - tap.xy) * tap.w;
+    float r = length(offset);
+    float age = uTime - tap.z;
+    float t = age * sqrt(tap.w) * 1.16;
+    float d = r - 0.5 * omega * t / k;
+    float width = 0.052 + 0.078 * t;
+    if (abs(d) > 2.8 * width) continue;
+    float phase = k * (r - d * d / (r + 0.16)) - omega * t;
+    float envelope = exp(-0.78 * d * d / (width * width) - 1.38 * t);
+    float fade = 1.0 - smoothstep(1.8, ${TAP_SECONDS}, age);
+    slope += offset / max(r, 0.026) * (0.265 * sin(phase) * envelope * fade);
+  }
+  return slope;
+}
+
 // Whitecap foam is lace, not a sheet: thin foam breaks into patches first.
 float foamCoverage(vec2 p, float amount) {
   float a = clamp(amount, 0.0, 1.0);
-  float lace = tfbm(p * 3.5 + uTime * 0.02, 3) * 0.6 + tnoise(p * 14.0 - uTime * 0.06) * 0.4;
-  float thin = 1.0 - a;
-  return smoothstep(thin * 0.75, thin * 0.75 + 0.18, lace) * clamp(a * 1.4, 0.0, 0.92);
+  // Thin lace around the dense core of the breaking crest. The
+  // largest bubbles stretch downwind and smaller holes open as it thins.
+  vec2 q = vec2(dot(p, uWindDir), dot(p, vec2(-uWindDir.y, uWindDir.x)));
+  q.x -= uWaveTime * .055;
+  vec2 flow = q * vec2(6., 16.);
+  vec2 swirls = vec2(tnoise(flow), tnoise(flow + 17.));
+  float lace = tfbm(flow + 2.1 * swirls, 3) * .62 + tnoise(2.1*flow) * .38;
+  float bubbles = tnoise(q * 88. + 4. * swirls);
+  float dense = smoothstep(.72 - .24*a, .88 - .22*a, lace);
+  float mist = smoothstep(.5 - .19*a, .95 - .2*a, lace);
+  return a * (.028 + (.12*mist + .48*dense) * (.42 + bubbles));
 }
 
 void main() {
@@ -293,13 +372,17 @@ void main() {
   vec4 s2 = waveTexture(uSlope2, uv2, uTexN);
   // The finest tile's texels are a centimeter: never magnified enough to show.
   vec4 s3 = texture(uSlope3, vXZ / uCascadeL.w);
-  float gust = gustField(vXZ, dist);
+  float gust = gustField(vXZ + uTravel, dist);
   // The crest shelters the face in front of it from the wind, so ripples grow
   // on the windward back of each wave and the front stays smooth and dark.
-  float face = clamp(1.0 + uFaceK * dot(s0.xy, uWindDir), 0.25, 1.8);
-  float g1 = mix(1.0, gust, 0.45) * vCrest * face;
-  float g2 = gust * vCrest * face;
-  vec2 slope = s0.xy + s1.xy * g1 + (s2.xy + s3.xy) * g2;
+  float rough = smoothstep(6.0, 14.0, uWindSpeed);
+  float face = clamp(1.0 + uFaceK * dot(s0.xy + vWakeSlope, uWindDir), 0.25 + 0.46*rough, 1.8);
+  float g1 = mix(1.0, gust, 0.45) * mix(1.0, vCrest * face, 0.68);
+  // The small ripples also see the slope of the middle-sized waves.
+  // Keep these facets on the windward side and leave quiet lee faces.
+  float windward = smoothstep(-0.075, 0.115, dot(s1.xy, uWindDir));
+  float g2 = max(gust * vCrest * face * mix(0.64, 1.22, windward), 0.82 * rough);
+  vec2 slope = vWakeSlope + s0.xy + s1.xy * g1 + (s2.xy + s3.xy) * g2;
   vec2 var = max(s0.zw - s0.xy * s0.xy, 0.0)
     + max(s1.zw - s1.xy * s1.xy, 0.0) * g1 * g1
     + (max(s2.zw - s2.xy * s2.xy, 0.0) + max(s3.zw - s3.xy * s3.xy, 0.0)) * g2 * g2;
@@ -308,7 +391,7 @@ void main() {
   var += uBaseVar * g2 * g2 * vec2(1.3 * w2.x + 0.7 * w2.y, 1.3 * w2.y + 0.7 * w2.x);
 
   if (uRippleOn > 0.5) {
-    vec2 ruv = (vXZ - uRippleRect.xy) * uRippleRect.z;
+    vec2 ruv = (vXZ + uTravel - uRippleRect.xy) * uRippleRect.z;
     if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
       vec4 r = waveTexture(uRipple, ruv, uRippleRect.w);
       float f = rippleFade(ruv);
@@ -317,30 +400,53 @@ void main() {
     }
   }
 
+  if (uTapCount > 0) slope += tapSlope(vXZ);
   if (uRain > 0.0) {
-    float near = exp(-dist * 0.06);
+    float near = 1.0 - smoothstep(7.1, 19.8, dist);
     if (near > 0.02) {
-      vec2 rs = rainLayer(vXZ, 5.0, 0.0) * 0.005 + rainLayer(vXZ, 9.0, 1.0) * 0.0025;
+      vec2 rs = rainLayer(vXZ, 4.5, 0.0) * 0.004 + rainLayer(vXZ, 8.0, 1.0) * 0.00145;
       slope += rs * near;
     }
-    var += (1.0 - near) * 0.006 * uRain;
+    var += (1.0 - near) * 0.0016 * uRain;
   }
+  // Inverse transpose of the wake deformation. Pinch highlights onto
+  // the crests and leave the longer trough faces comparatively smooth.
+  vec3 j = vec3(1.0, 0.0, 1.0) - vCompression;
+  float det = max(j.x * j.z - j.y * j.y, 0.28);
+  slope = (slope * j.zx - slope.yx * j.y) / det;
+  var = (var * j.zx * j.zx + var.yx * j.y * j.y) / (det * det);
   // The lean shears the surface downwind (see the vertex shader): slopes
   // compress on the front face and stretch on the back.
   float lean = 1.0 / clamp(1.0 + uLean * dot(slope, uWindDir), 0.35, 3.0);
   slope *= lean;
   var *= lean * lean;
-  var = max(var, vec2(2e-5));
+  // Fine spray and blown-out capillaries leave very few mirror-smooth
+  // facets in a gale, even in the lee of a crest.
+  var = max(var, vec2(2e-5 + .00085 * rough));
   float sigma2 = 0.5 * (var.x + var.y);
 
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   float NdV = max(dot(N, V), 0.0);
-  float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
+  // Unpolarized Fresnel at an air/water interface, n = 1.333.
+  float transmitted = sqrt(1.333 * 1.333 - 1.0 + NdV * NdV);
+  float rs = (NdV - transmitted) / (NdV + transmitted);
+  float rp = (1.777 * NdV - transmitted) / (1.777 * NdV + transmitted);
+  float F = 0.5 * (rs * rs + rp * rp);
 
   vec3 R = reflect(-V, N);
+  // A ray below the local horizon meets another wave first. It loses
+  // contrast to the water instead of mirroring a second copy of the sky.
+  float visibleSky = mix(0.16, 1.0, smoothstep(-0.28, 0.07, R.y));
+  // Near a crest a single pixel can span a large angle in the sky.
+  // Include that footprint, especially near the horizon where the sky
+  // texture packs the most rows per degree. This keeps the distant shore
+  // from aliasing into dark contours around every reflected patch of sky.
+  float footprint = max(length(dFdx(R)), length(dFdy(R)));
+  float stretch = inversesqrt(max(0.07, abs(R.y)));
+  float spread = max(2.0 * sqrt(sigma2), 0.45 * footprint) * stretch;
   R.y = abs(R.y);
   // Never sharper than a mip down: the shore's lights are texel noise up close.
-  float lod = clamp(log2(2.0 * sqrt(sigma2) / uSkyTexel), 1.0, uSkyMaxLod);
+  float lod = clamp(log2(spread / uSkyTexel), 1.0, uSkyMaxLod);
   vec3 sky = skyAt(R, lod);
 
   // Diffuse sky light: what the water column sees is mostly the upper sky,
@@ -351,11 +457,20 @@ void main() {
   // Shadows of broken cloud drifting over the water.
   float shade = 1.0;
   if (uCloudShadow > 0.0) {
-    shade = 1.0 - uCloudShadow * smoothstep(0.42, 0.62, tfbm(vXZ * 0.004 + uCloudDrift, 3));
+    shade = 1.0 - uCloudShadow * smoothstep(0.42, 0.62, tfbm((vXZ + uTravel) * 0.004 + uCloudDrift, 3));
   }
   vec3 sunIrr = uSunIrr * shade;
 
   vec3 spec = uMoonIrr * glint(uMoonDir, V, slope, var);
+  if (uHarborIrr > 0.0) {
+    // Two representative banks of lights at bearings 255° and 262.5°.
+    // Give each some angular width. Their reflections then break up with
+    // the facets, even where the sky map blurs distant windows together.
+    vec2 lampVar = var + 0.00055;
+    float amber = glint(normalize(vec3(-0.966, 0.012, 0.259)), V, slope, lampVar);
+    float white = glint(normalize(vec3(-0.9914, 0.018, 0.1305)), V, slope, lampVar);
+    spec += uHarborIrr * (amber * vec3(1.28, 0.55, 0.145) + white * vec3(0.32, 0.36, 0.38));
+  }
   if (uSparkleLevel > 0.0) {
     // The capillaries' own steep facets: a thin, wide tail on the slopes,
     // which scatters sparkles over the water well off the sun's path.
@@ -365,7 +480,7 @@ void main() {
     // (the heart of a glitter path) stays an even glare.
     float level = lum / uSparkleLevel;
     float near;
-    float points = sparkle(vXZ, level, near);
+    float points = sparkle(vXZ + uTravel, level, near);
     // Close up, more of it stays an even sheen, so the sparkles sit in the
     // glint instead of on top of it.
     float m = mix(0.85, 0.5, near) * (1.0 - smoothstep(1.0, 4.0, level));
@@ -376,13 +491,16 @@ void main() {
 
   // Light scattered back up out of the water column.
   vec3 sunDiffuse = sunIrr * max(uSunDir.y, 0.0) / PI;
-  vec3 body = uWaterColor * (ambient + sunDiffuse);
+  // Light entering the turbid water is diffuse. Slanted light crosses
+  // a longer path and the troughs receive less than the crests.
+  float trough = clamp(0.88 + vHeight * 1.7, 0.56, 1.16);
+  vec3 body = uWaterColor * (ambient + sunDiffuse * 0.78) * trough;
   // Sun shining through the thin tops of waves between us and the sun.
   vec3 Lh = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-5);
   float through = pow(clamp(dot(-V, Lh), 0.0, 1.0), 3.0) * clamp(vHeight * 3.0 + 0.25, 0.0, 1.0);
   body += uScatterColor * sunIrr * through * clamp(1.0 - uSunDir.y * 1.5, 0.0, 1.0) * 0.02;
 
-  vec3 col = F * sky + (1.0 - F) * body + spec;
+  vec3 col = mix(body, sky, F * visibleSky) + spec;
 
   // Whitecaps where the surface folds over.
   float foam = texture(uDisp0, uv0).w + texture(uDisp1, uv1).w * 0.5;
@@ -390,8 +508,8 @@ void main() {
   if (uStreaks > 0.0) {
     vec2 w = uWindDir;
     vec2 along = vec2(dot(vXZ, w), dot(vXZ, vec2(-w.y, w.x)));
-    along.x -= uTime * 0.6;
-    float streak = smoothstep(0.6, 0.82, tfbm(along * vec2(0.035, 0.45), 3));
+    along.x -= uWaveTime * 0.6;
+    float streak = smoothstep(0.66, 0.84, tfbm(along * vec2(0.18, 2.15), 3));
     foam += streak * uStreaks * smoothstep(0.0, 0.25, vHeight + 0.1);
   }
   if (foam > 0.001) {

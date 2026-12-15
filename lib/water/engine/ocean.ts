@@ -35,8 +35,6 @@ export interface SeaState {
   foamHalfLife: number;
 }
 
-// Three nested tiles. Sizes are deliberately not multiples of each other so
-// their repeats never line up.
 // Four nested tiles, the last one fine enough for the capillary wavelets that
 // give a breeze its hammered texture. Sizes are deliberately not multiples of
 // each other so their repeats never line up.
@@ -152,7 +150,7 @@ export class Ocean {
     // Pinching crests is for the waves you can see the shape of; the short
     // tiles hold waves a texel or two across, which fold over themselves at
     // texel scale when pinched.
-    const chopScale = [1, 0.7, 0.35, 0.2];
+    const chopScale = [1, 0.86, 0.46, 0.18];
     // Tiles go through the FFT two at a time.
     for (let first = 0; first < this.cascades.length; first += 2) {
       const pair = this.cascades.slice(first, first + 2);
@@ -165,7 +163,11 @@ export class Ocean {
       });
       const result = this.fft.inverse(pair.flatMap((_, j) => this.spectrumTargets[j].textures));
       pair.forEach((c, j) => {
-        au.uLambda.value = sea.choppiness * chopScale[first + j];
+        // Our inverse FFT uses exp(+ikx). For h = cos(kx), -i khat h
+        // yields +sin(kx). The negative sign here pulls both faces
+        // inward at a crest and spreads the trough. It must also apply
+        // to the displacement derivatives used for the slope and foam.
+        au.uLambda.value = -sea.choppiness * chopScale[first + j];
         const prev = c.targets[c.current];
         const next = c.targets[1 - c.current];
         au.uA.value = result.textures[2 * j];

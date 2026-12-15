@@ -48,6 +48,7 @@ export class Ripples {
       uN: { value: size },
       uL: { value: L },
       uDt: { value: 0 },
+      uVelocity: { value: new THREE.Vector2() },
       uDepth: { value: 12 },
       uDamp0: { value: 0.12 },
       uDampK: { value: 0.0012 },
@@ -79,7 +80,7 @@ export class Ripples {
     return true;
   }
 
-  update(dt: number) {
+  update(dt: number, flow: THREE.Vector2) {
     if (this.pending.length > 0) this.quietFor = 0;
     else this.quietFor += dt;
     // Long enough for the slowest rings to have damped away.
@@ -95,7 +96,8 @@ export class Ripples {
     }
     this.pending.length = 0;
     u.uDropCount.value = n;
-    u.uDt.value = Math.min(dt, 1 / 20);
+    u.uDt.value = dt;
+    u.uVelocity.value.copy(flow);
     u.uState.value = this.state[this.current].textures[0];
     const next = this.state[1 - this.current];
     this.passes.run(this.evolve, next);

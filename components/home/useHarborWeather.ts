@@ -6,12 +6,12 @@ import type { HarborWeather } from "@/lib/water/open-meteo";
 
 // The weather for the homepage's water. It starts from the reading the page
 // was rendered with, or else the last one this browser saw (if it's under
-// three hours old), and refreshes from /api/harbor every ten minutes. With
+// 45 minutes old), and refreshes from /api/harbor every ten minutes. With
 // no reading at all the water shows an ordinary day for the hour, and
 // `known` is false so nothing claims to know the weather.
 
 const STORE_KEY = "harbor-weather";
-const STORE_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+const STORE_MAX_AGE_MS = 45 * 60 * 1000;
 const REFRESH_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 5000;
 const RETRY_AFTER_MS = 2000;
@@ -19,7 +19,7 @@ const RETRY_AFTER_MS = 2000;
 function readStored(): HarborWeather | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null") as { at: number; weather: HarborWeather } | null;
-    if (saved && Date.now() - saved.at < STORE_MAX_AGE_MS) return saved.weather;
+    if (saved && Number.isFinite(saved.weather.observedAt) && Date.now() - saved.at < STORE_MAX_AGE_MS) return saved.weather;
   } catch {
     // Private windows and blocked storage: just go without.
   }
@@ -40,7 +40,7 @@ async function fetchWeather(): Promise<HarborWeather> {
       const res = await fetch("/api/harbor", { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (res.ok) {
         const { weather } = (await res.json()) as { weather: HarborWeather | null };
-        if (weather) return weather;
+        if (weather && Math.abs(Date.now() - weather.observedAt) < STORE_MAX_AGE_MS) return weather;
       }
     } catch {
       // Timed out or offline; try once more below.
@@ -63,26 +63,36 @@ export function useHarborWeather(initial: HarborWeather | null) {
   useEffect(() => {
     // The time and saved readings only exist in the browser.
     setNow(new Date());
-    if (!initial) {
-      const saved = readStored();
-      if (saved) setWeather(saved);
-    }
+    const saved = readStored();
+    if (saved && (!initial || saved.observedAt > initial.observedAt)) setWeather(saved);
     let alive = true;
-    const load = () =>
+    let lastLoad = 0;
+    const load = () => {
+      if (document.hidden || Date.now() - lastLoad < REFRESH_MS - 1000) return;
+      lastLoad = Date.now();
       fetchWeather()
         .then((next) => {
           if (!alive) return;
-          setWeather(next);
+          setWeather((prev) => (prev && prev.observedAt > next.observedAt ? prev : next));
           store(next);
         })
         .catch(() => {
           // Keep whatever we have: a reading, or the ordinary day.
         });
+    };
+    const resume = () => {
+      if (!document.hidden) {
+        setNow(new Date());
+        load();
+      }
+    };
+    document.addEventListener("visibilitychange", resume);
     load();
     const poll = setInterval(load, REFRESH_MS);
     const clock = setInterval(() => setNow(new Date()), 30_000);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", resume);
       clearInterval(poll);
       clearInterval(clock);
     };
@@ -90,10 +100,12 @@ export function useHarborWeather(initial: HarborWeather | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A cached HTML page or a tab left offline can outlive its reading.
+  const fresh = weather && (!now || Math.abs(now.getTime() - weather.observedAt) < STORE_MAX_AGE_MS) ? weather : null;
   const conditions = useMemo<WaterConditions>(() => {
     // Before hydration there's no clock; nothing that draws the water runs then.
     const time = now ?? new Date(0);
-    return weather ? { ...weather, time } : defaultConditions(time);
-  }, [weather, now]);
-  return { conditions, known: weather !== null, hasTime: now !== null };
+    return fresh ? { ...fresh, time } : defaultConditions(time);
+  }, [fresh, now]);
+  return { conditions, known: fresh !== null, hasTime: now !== null };
 }

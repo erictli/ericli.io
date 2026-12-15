@@ -1,4 +1,5 @@
 import { PIER, type WaterConditions } from "./conditions";
+import { fetchTides } from "./noaa";
 
 // Current conditions at the pier from Open-Meteo (free, no key), fetched on
 // the server and cached, so visitors never call it directly.
@@ -11,6 +12,7 @@ const CURRENT = [
   "wind_direction_10m",
   "wind_gusts_10m",
   "cloud_cover",
+  "direct_normal_irradiance_instant",
   "precipitation",
   "snowfall",
   "visibility",
@@ -25,6 +27,7 @@ interface OpenMeteoCurrent {
   wind_direction_10m: number;
   wind_gusts_10m: number;
   cloud_cover: number;
+  direct_normal_irradiance_instant?: number;
   precipitation: number;
   snowfall: number;
   visibility: number;
@@ -36,13 +39,29 @@ const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 const THUNDER_CODES = new Set([95, 96, 99]);
 
 /** The weather part of the conditions; the time is always the viewer's now. */
-export type HarborWeather = Omit<WaterConditions, "time">;
+export type HarborWeather = Omit<WaterConditions, "time"> & { observedAt: number };
 
 export function weatherFromOpenMeteo(current: OpenMeteoCurrent): HarborWeather {
+  const observedAt = Date.parse(current.time + "Z");
+  if (
+    ![
+      observedAt,
+      current.wind_speed_10m,
+      current.wind_direction_10m,
+      current.wind_gusts_10m,
+      current.cloud_cover,
+      current.precipitation,
+      current.visibility,
+    ].every(Number.isFinite)
+  ) {
+    throw new Error("Incomplete conditions at the pier");
+  }
   const hours = (current.interval || 900) / 3600;
   const code = current.weather_code;
   const snowing = SNOW_CODES.has(code) || current.snowfall > 0;
   return {
+    observedAt,
+    directNormal: current.direct_normal_irradiance_instant ?? undefined,
     windSpeed: current.wind_speed_10m,
     windDirection: current.wind_direction_10m,
     windGusts: Math.max(current.wind_gusts_10m, current.wind_speed_10m),
@@ -61,12 +80,17 @@ export function weatherFromOpenMeteo(current: OpenMeteoCurrent): HarborWeather {
  * of requests an hour however many people visit.
  */
 export async function fetchPierWeather(): Promise<HarborWeather> {
+  const [weather, tides] = await Promise.all([forecast(), fetchTides(Date.now(), WEATHER_TTL_S)]);
+  return { ...weather, ...tides };
+}
+
+async function forecast(): Promise<HarborWeather> {
   const url = new URL("https://api.open-meteo.com/v1/forecast");
   url.searchParams.set("latitude", String(PIER.latitude));
   url.searchParams.set("longitude", String(PIER.longitude));
   url.searchParams.set("current", CURRENT);
   url.searchParams.set("wind_speed_unit", "ms");
-  url.searchParams.set("timezone", PIER.timeZone);
+  url.searchParams.set("timezone", "GMT");
   const res = await fetch(url, { next: { revalidate: WEATHER_TTL_S }, signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`Open-Meteo responded ${res.status}`);
   const json = (await res.json()) as { current?: OpenMeteoCurrent };

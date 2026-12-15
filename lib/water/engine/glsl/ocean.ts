@@ -130,18 +130,13 @@ float spreading(float cosTheta, float s) {
   return q * pow(max(0.5 + 0.5 * cosTheta, 0.0), s);
 }
 
-float spreadExponent(float w, float wp, float U) {
+float directional(vec2 khat, float w, float U, float F, vec2 dir, float reflect, float spreadMin) {
+  float wp = peakOmega(U, F);
   float r = w / wp;
   float s = r <= 1.0
     ? 6.97 * pow(r, 4.06)
     : 9.77 * pow(r, -2.33 - 1.45 * (U * wp / GRAVITY - 1.17));
-  // Wind seas are long-crested: even the short waves mostly run downwind.
-  return clamp(s, uSpreadMin, 30.0);
-}
-
-float directional(vec2 khat, float w, float U, float F, vec2 dir, float reflect) {
-  float wp = peakOmega(U, F);
-  float s = spreadExponent(w, wp, U);
+  s = clamp(s, spreadMin, 30.0);
   float c = dot(khat, dir);
   return mix(spreading(c, s), spreading(-c, s), reflect);
 }
@@ -154,16 +149,26 @@ float energy(vec2 k) {
   float jac = dispersionSlope(kl, uDepth) / kl;
   float e = 0.0;
   if (uWindAmp > 0.0) {
-    e += uWindAmp * jonswap(w, uWindU, uFetch) * directional(khat, w, uWindU, uFetch, uWindDir, uReflect);
+    e += uWindAmp * jonswap(w, uWindU, uFetch) * directional(khat, w, uWindU, uFetch, uWindDir, uReflect, uSpreadMin);
   }
   if (uSwellAmp > 0.0) {
-    e += uSwellAmp * jonswap(w, uSwellU, uSwellFetch) * directional(khat, w, uSwellU, uSwellFetch, uSwellDir, 0.35);
+    // Old wakes retain their long crests regardless of local wind fetch.
+    // Their short tail has dissipated by the time they reach us.
+    float wake = directional(khat, w, uSwellU, uSwellFetch, uSwellDir, 0.35, 20.0);
+    e += (1.0 - smoothstep(7.0, 31.0, kl)) * uSwellAmp * jonswap(w, uSwellU, uSwellFetch) * wake;
   }
   // Short ripples die off faster than the fetch laws' tail says (surface
   // films on harbor water damp them), which keeps the big faces smooth.
   float kp = peakOmega(uWindU, uFetch) * peakOmega(uWindU, uFetch) / GRAVITY;
-  float kc = uRollOff * kp;
-  float roll = 1.0 / (1.0 + (kl / kc) * (kl / kc));
+  // Limit the tail even for wind coming off land. A very short fetch
+  // otherwise puts almost all of its power into centimetre-scale chop.
+  float lightAir = 1.0 - smoothstep(2.3, 3.2, uWindU);
+  float kc = min(uRollOff * kp, mix(19.0, 26.0, smoothstep(3.0, 8.0, uWindU)) + 4.0 * lightAir);
+  // Preserve the shape of the smaller waves, then damp the high-frequency
+  // tail more steeply. The separate capillary term still catches light.
+  float q = kl / kc;
+  float damping = smoothstep(4.0, 15.0, kp);
+  float roll = 1.0 / (1.0 + q * q * (0.94 + mix(0.02, 0.26, damping) * q * q));
   // Nothing above what this tile can hold, or it aliases into beads along the crests.
   float fits = exp(-pow(kl / (0.55 * uKNyquist), 4.0));
   // The harbor steepens the waves that carry the energy, around the peak. The
@@ -176,7 +181,7 @@ float energy(vec2 k) {
   // couple of centimeters, where surface tension takes over and they vanish.
   if (uRipple > 0.0) {
     float onset = smoothstep(2.5 * kp, 8.0 * kp, kl);
-    float tail = exp(-pow(kl / 250.0, 2.0));
+    float tail = exp(-pow(kl / 185.0, 2.0));
     float d = mix(spreading(dot(khat, uWindDir), 2.5), spreading(-dot(khat, uWindDir), 2.5), 0.15);
     psi += uRipple * onset * tail * fits * d / (kl * kl * kl * kl);
   }
@@ -249,7 +254,9 @@ void main() {
   float jzz = 1.0 + uLambda * b.w;
   float jxz = uLambda * a.w;
   float jacobian = jxx * jzz - jxz * jxz;
-  vec2 slope = vec2(b.x / max(jxx, 0.25), b.y / max(jzz, 0.25));
+  // Transform the height gradient into displaced coordinates with the
+  // full inverse transpose, retaining the shear of oblique waves.
+  vec2 slope = vec2(jzz * b.x - jxz * b.y, jxx * b.y - jxz * b.x) / max(jacobian, 0.25);
   float prev = texelFetch(uPrev, p, 0).w;
   float fresh = clamp((uFoamBias - jacobian) * uFoamGain, 0.0, 1.0);
   float foam = max(prev * uFoamDecay, fresh);
@@ -269,6 +276,7 @@ uniform highp sampler2D uState;
 uniform int uN;
 uniform float uL;
 uniform float uDt;
+uniform vec2 uVelocity;
 uniform float uDepth;
 uniform float uDamp0;
 uniform float uDampK;
@@ -298,8 +306,11 @@ void main() {
   vec2 a2 = a * c + b * sn;
   vec2 b2 = -a * sn + b * c;
   float damp = exp(-(uDamp0 + uDampK * kl * kl) * uDt);
-  a2 *= damp;
-  b2 *= damp;
+  // Translate the waves with the tide before injecting new drops.
+  float phase = dot(k, uVelocity) * uDt;
+  vec2 shift = vec2(cos(phase), -sin(phase)) * damp;
+  a2 = cmul(a2, shift);
+  b2 = cmul(b2, shift);
 
   for (int i = 0; i < MAX_DROPS; i++) {
     if (i >= uDropCount) break;

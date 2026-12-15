@@ -47,15 +47,20 @@ void main() {
     fragColor = texture(tDiffuse, vUv);
     return;
   }
-  const int N = 6;
-  vec3 sum = vec3(0.0);
-  float wsum = 0.0;
-  for (int i = -N; i <= N; i++) {
-    float t = float(i) / float(N);
-    float w = exp(-2.0 * t * t);
-    vec2 uv = vUv + uDir * uTexel * coc * t;
-    sum += texture(tDiffuse, uv).rgb * w;
-    wsum += w;
+  // Sample every pixel under the kernel so bright reflections don't
+  // break into stripes as the radius grows. Linear filtering combines
+  // adjacent Gaussian weights in one fetch on each side of the center.
+  vec3 sum = texture(tDiffuse, vUv).rgb;
+  float wsum = 1.0;
+  for (float i = 1.0; i < 16.0; i += 2.0) {
+    if (i >= coc + 1.0) break;
+    vec2 pixels = vec2(i, i + 1.0);
+    vec2 t = pixels / coc;
+    vec2 weights = exp(-2.0 * t * t) * clamp(coc + 1.0 - pixels, 0.0, 1.0);
+    float w = weights.x + weights.y;
+    vec2 offset = uDir * uTexel * (i + weights.y / max(w, 1e-6));
+    sum += (texture(tDiffuse, vUv - offset).rgb + texture(tDiffuse, vUv + offset).rgb) * w;
+    wsum += 2.0 * w;
   }
   fragColor = vec4(sum / wsum, 1.0);
 }

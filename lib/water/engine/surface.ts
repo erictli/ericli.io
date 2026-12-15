@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { WATER_FRAG, WATER_VERT } from "./glsl/water";
+import { MAX_TAPS, TAP_SECONDS, WATER_FRAG, WATER_VERT } from "./glsl/water";
 
 export interface SurfaceExtent {
   /** Compass heading the camera faces, radians. */
@@ -48,6 +48,7 @@ function fanGeometry(e: SurfaceExtent, segments: number, rings: number) {
 export class WaterSurface {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
+  private readonly taps = Array.from({ length: MAX_TAPS }, () => new THREE.Vector4());
 
   constructor(opts: { extent: SurfaceExtent; segments: number; rings: number; texN: number; cascadeL: number[]; noise: THREE.Texture }) {
     const { geometry, spacing } = fanGeometry(opts.extent, opts.segments, opts.rings);
@@ -76,6 +77,8 @@ export class WaterSurface {
         uRipple: { value: null },
         uRippleRect: { value: new THREE.Vector4() },
         uRippleOn: { value: 0 },
+        uTaps: { value: this.taps },
+        uTapCount: { value: 0 },
         uSky: { value: null },
         uSkyTexel: { value: 0.012 },
         uSkyMaxLod: { value: 8 },
@@ -86,13 +89,19 @@ export class WaterSurface {
         uSunIrr: { value: new THREE.Vector3() },
         uMoonDir: { value: new THREE.Vector3() },
         uMoonIrr: { value: new THREE.Vector3() },
+        uHarborIrr: { value: 0 },
         // Harbor water: dark slate, green-gray from everything suspended in it.
-        uWaterColor: { value: new THREE.Vector3(0.062, 0.095, 0.086) },
+        uWaterColor: { value: new THREE.Vector3(0.012, 0.021, 0.022) },
         uScatterColor: { value: new THREE.Vector3(0.1, 0.4, 0.33) },
         uBaseVar: { value: 0.0004 },
+        uPinch: { value: 0 },
+        uWake: { value: 0 },
+        uTravel: { value: new THREE.Vector2() },
         uWindDir: { value: new THREE.Vector2(1, 0) },
         uWindSpeed: { value: 5 },
         uGustiness: { value: 0.3 },
+        uGustTravel: { value: 0 },
+        uWaveTime: { value: 0 },
         uTime: { value: 0 },
         uRain: { value: 0 },
         uFogDensity: { value: 1e-4 },
@@ -104,6 +113,21 @@ export class WaterSurface {
     });
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.frustumCulled = false;
+  }
+
+  tap(x: number, z: number, now: number, scale: number) {
+    // Newest first. Reuse the oldest slot, even during rapid taps.
+    this.taps.unshift(this.taps.pop()!.set(x, z, now, 1 / scale));
+    const count = this.material.uniforms.uTapCount;
+    count.value = Math.min(MAX_TAPS, count.value + 1);
+  }
+
+  setTime(now: number) {
+    const { uTime, uTapCount } = this.material.uniforms;
+    uTime.value = now;
+    while (uTapCount.value && now - this.taps[uTapCount.value - 1].z >= TAP_SECONDS) {
+      uTapCount.value--;
+    }
   }
 
   dispose() {

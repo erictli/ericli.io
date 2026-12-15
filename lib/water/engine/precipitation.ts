@@ -9,12 +9,15 @@ uniform vec3 uVelocity;
 uniform float uStreak;
 out float vFade;
 void main() {
-  vec3 v = uVelocity * (0.8 + 0.4 * aSeed.y);
+  vec3 v = uVelocity;
+  // Small droplets fall more slowly and drift further in the wind.
+  v.y *= 0.55 + 0.55 * aSeed.y;
+  v.xz *= 0.8 + 0.4 * aSeed.x;
   vec3 p = uBoxMin + mod(aSeed * uBoxSize + v * uTime - uBoxMin, uBoxSize);
-  p -= v * uStreak * position.y;
+  p -= v * uStreak * position.y * (0.45 + aSeed.z);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float d = -mv.z;
-  vFade = smoothstep(0.3, 2.0, d) * (1.0 - smoothstep(uBoxSize.z * 0.35, uBoxSize.z * 0.6, d)) * (1.0 - position.y * 0.6);
+  vFade = (0.26 + 0.74 * aSeed.y) * smoothstep(0.5, 2.2, d) * (1.0 - smoothstep(uBoxSize.z * 0.35, uBoxSize.z * 0.6, d)) * (1.0 - position.y * 0.6);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -35,6 +38,8 @@ uniform vec3 uBoxSize;
 uniform vec3 uVelocity;
 uniform float uPixelScale;
 out float vFade;
+out vec2 vTrail;
+out float vBlur;
 void main() {
   vec3 v = uVelocity * (0.7 + 0.6 * aSeed.y);
   float t = uTime;
@@ -42,20 +47,32 @@ void main() {
   vec3 p = uBoxMin + mod(aSeed * uBoxSize + v * t + sway - uBoxMin, uBoxSize);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float d = -mv.z;
-  vFade = smoothstep(0.3, 1.5, d) * (1.0 - smoothstep(uBoxSize.z * 0.35, uBoxSize.z * 0.6, d));
-  gl_PointSize = clamp(uPixelScale * (0.018 + 0.022 * aSeed.x * aSeed.x) / max(d, 0.1), 1.5, 48.0);
+  // A flake traces a short line in the direction of its projected velocity.
+  // Nearby flakes are defocused, with the same light over a wider area.
+  vec3 velocity = mat3(viewMatrix) * v;
+  vec2 trail = velocity.xy + velocity.z * mv.xy / max(d, 0.1);
+  vTrail = normalize(trail + vec2(.0001)) * vec2(1.,-1.);
+  vBlur = 1. - smoothstep(1., 6., d);
+  vFade = (.2 + .8*aSeed.z) * (1. - .9*vBlur) * smoothstep(.6, 2., d)
+    * (1. - smoothstep(uBoxSize.z * .35, uBoxSize.z * .6, d));
+  float diameter = .006 + .012 * aSeed.x * aSeed.x + .016*vBlur + min(.012, length(trail)/170.);
+  gl_PointSize = clamp(uPixelScale * diameter / max(d, 0.1), 2., 42.);
   gl_Position = projectionMatrix * mv;
 }
 `;
 
 const SNOW_FRAG = /* glsl */ `
 in float vFade;
+in vec2 vTrail;
+in float vBlur;
 uniform vec3 uColor;
 uniform float uOpacity;
 layout(location = 0) out highp vec4 fragColor;
 void main() {
-  float r = length(gl_PointCoord - 0.5) * 2.0;
-  float a = 1.0 - smoothstep(0.3, 1.0, r);
+  vec2 p = (gl_PointCoord - .5) * 2.;
+  float across = dot(p, vec2(vTrail.y, -vTrail.x)) * mix(2.4, 1.05, vBlur);
+  vec2 q = vec2(dot(p, vTrail), across);
+  float a = max(0., exp(-3.5*dot(q,q)) - .03);
   fragColor = vec4(uColor, a * uOpacity * vFade);
 }
 `;
@@ -99,7 +116,7 @@ export class Precipitation {
       glslVersion: THREE.GLSL3,
       vertexShader: RAIN_VERT,
       fragmentShader: RAIN_FRAG,
-      uniforms: { ...shared(), uStreak: { value: 1 / 80 } },
+      uniforms: { ...shared(), uStreak: { value: 1 / 140 } },
       transparent: true,
       depthWrite: false,
     });
@@ -153,7 +170,7 @@ export class Precipitation {
       u.uBoxMin.value.copy(boxMin);
       u.uVelocity.value.set(opts.wind.x * 0.8, -8.5, opts.wind.y * 0.8);
       u.uColor.value.copy(opts.light);
-      u.uOpacity.value = 0.08 + 0.1 * intensity;
+      u.uOpacity.value = 0.068 + 0.073 * intensity;
     }
     if (snowOn) {
       const u = this.snowMat.uniforms;
@@ -161,8 +178,8 @@ export class Precipitation {
       u.uTime.value = opts.time;
       u.uBoxMin.value.copy(boxMin);
       u.uVelocity.value.set(opts.wind.x * 0.9, -1.1, opts.wind.y * 0.9);
-      u.uColor.value.copy(opts.light).multiplyScalar(1.8);
-      u.uOpacity.value = 0.85;
+      u.uColor.value.copy(opts.light);
+      u.uOpacity.value = 0.67;
       u.uPixelScale.value = opts.viewportHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     }
   }
