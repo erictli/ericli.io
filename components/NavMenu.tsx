@@ -73,7 +73,7 @@ export default function NavMenu() {
   };
 
   const strokeColor = "stroke-neutral-950 dark:stroke-white";
-  const overlayBg = "bg-white/95 backdrop-blur-md dark:bg-neutral-950/95";
+  const overlayBg = "bg-white dark:bg-neutral-950";
 
   return (
     <>
