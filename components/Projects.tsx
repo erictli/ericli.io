@@ -30,8 +30,7 @@ export const GAMES: Project[] = [
     href: "https://fps.ericli.io/",
     external: true,
     label: "FPS",
-    detail:
-      "A first-person shooter for desktop browsers. Play solo or with friends in a Tokyo metro station or a New York museum.",
+    detail: "A browser-based first-person shooter. Play solo or with friends.",
   },
   {
     href: "https://potluck.ericli.io",
