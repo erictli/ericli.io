@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LINK, MUTED, MUTED_HOVER, TEXT } from "@/lib/theme-classes";
+import { GAMES, Games, PRODUCTS } from "./Projects";
 
 type NavLink = { href: string; label: string; external?: boolean };
 
@@ -12,12 +13,6 @@ type NavLink = { href: string; label: string; external?: boolean };
 const pages: NavLink[] = [
   { href: "/", label: "Home" },
   { href: "/writing", label: "Writing" },
-];
-
-const projects: NavLink[] = [
-  { href: "https://getversive.com", label: "Versive", external: true },
-  { href: "/scratch", label: "Scratch" },
-  { href: "https://juno.ericli.io", label: "Juno", external: true },
 ];
 
 const social: NavLink[] = [
@@ -78,13 +73,14 @@ export default function NavMenu() {
   };
 
   const strokeColor = "stroke-neutral-950 dark:stroke-white";
-  const overlayBg = "bg-white/60 backdrop-blur-md dark:bg-neutral-950/60";
+  const overlayBg = "bg-white/95 backdrop-blur-md dark:bg-neutral-950/95";
 
   return (
     <>
       {/* Hamburger + breadcrumb */}
       <div className={`fixed top-4.5 left-4.5 z-50 flex items-center gap-2 ${phoneOnly}`}>
         <button
+          aria-expanded={open}
           onClick={() => setOpen(!open)}
           className={`w-7 h-7 flex flex-col items-center justify-center gap-1 group cursor-pointer hover:opacity-60 transition-opacity ${LINK}`}
           aria-label={open ? "Close menu" : "Open menu"}
@@ -122,7 +118,7 @@ export default function NavMenu() {
 
       {/* Overlay */}
       <div
-        className={`fixed inset-0 z-40 transition-all duration-300 ease-out ${
+        className={`fixed inset-0 z-40 overflow-y-auto overscroll-contain transition-all duration-300 ease-out ${
           open
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"
@@ -131,12 +127,15 @@ export default function NavMenu() {
         {...(!open && { inert: true })}
       >
         <nav
-          className="flex flex-col items-start gap-2 pt-16 pl-6 text-sm"
+          className="flex flex-col items-start gap-2 pt-16 pb-6 pl-6 text-sm"
           onClick={(e) => e.stopPropagation()}
         >
           {pages.map(renderLink)}
           <div className="mt-3 flex flex-col items-start gap-2">
-            {projects.map(renderLink)}
+            {PRODUCTS.map(renderLink)}
+            <Games key={open ? "open" : "closed"} inMenu>
+              {GAMES.map(renderLink)}
+            </Games>
           </div>
           <div className="mt-3 flex flex-col items-start gap-2">
             {social.map(renderLink)}

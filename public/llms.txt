@@ -8,8 +8,13 @@ Eric Li is a designer and builder based in Brooklyn, NY, interested in the inter
 
 - Versive (https://getversive.com): An AI-first user research platform that helps teams conduct and synthesize user research at scale.
 - Scratch (https://www.ericli.io/scratch): An offline-first, open source markdown note-taking app for Mac, Windows, and Linux. No cloud, no account, no subscriptions.
-- Juno (https://juno.ericli.io): A naval roguelike you play in the browser.
 - Whisker (https://github.com/getversive/whisker): An AI-powered usability testing CLI tool.
+
+## Games
+
+- FPS. (https://fps.ericli.io/): A first-person shooter for desktop browsers. Play solo or with friends.
+- Potluck (https://potluck.ericli.io): A browser-based deck-building game about running a restaurant.
+- Juno (https://juno.ericli.io): A naval roguelike you play in the browser.
 
 ## Writing
 

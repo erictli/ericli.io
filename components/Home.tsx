@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { GAMES, Games, PRODUCTS, type Project } from "./Projects";
 import { Contact, Intro } from "./home/Intro";
 import { useHomeClasses } from "./home/classes";
 import { HarborFrame, WaterCaption, useLiveHarbor } from "./home/harbor";
@@ -19,44 +20,6 @@ export type Article = {
   date: string;
   readTime: string;
 };
-
-type Project = {
-  href: string;
-  external: boolean;
-  name: string;
-  /** A line or two, shown on hover. */
-  detail: string;
-};
-
-const PROJECTS: Project[] = [
-  {
-    href: "https://getversive.com",
-    external: true,
-    name: "Versive",
-    detail:
-      "An AI-first user research platform. Run surveys, usability tests, and AI-moderated interviews.",
-  },
-  {
-    href: "/scratch",
-    external: false,
-    name: "Scratch",
-    detail:
-      "An offline-first markdown notes app for Mac, Windows and Linux. Open source and free to use.",
-  },
-  {
-    href: "https://potluck.ericli.io",
-    external: true,
-    name: "Potluck",
-    detail:
-      "A browser-based deck-building game where you run a restaurant serving up delicious stews.",
-  },
-  {
-    href: "https://juno.ericli.io",
-    external: true,
-    name: "Juno",
-    detail: "A browser-based naval warfare game. Like Hades meets Battleship.",
-  },
-];
 
 /**
  * Three columns from 72rem (1152px), where the side columns get about 250px;
@@ -121,7 +84,7 @@ function Poster({
           contactClassName="max-[72rem]:hidden"
         />
         <Section
-          label="Projects"
+          label="Products"
           className={`relative ${RIGHT_CORNER} md:col-start-1 md:row-start-4 min-[72rem]:col-start-3 min-[72rem]:row-start-1 min-[72rem]:justify-self-end`}
         >
           <ProjectList />
@@ -157,35 +120,36 @@ function Poster({
  */
 function ProjectList() {
   const c = useHomeClasses();
-  const [active, setActive] = useState<number | null>(null);
-  // The last one pointed at, so the card fades out with its words still in it.
-  const [shown, setShown] = useState(0);
-  const point = (i: number) => {
-    setActive(i);
-    setShown(i);
+  const [active, setActive] = useState<Project | null>(null);
+  // Keep the last description in place while it fades out.
+  const [shown, setShown] = useState(PRODUCTS[0]);
+  const point = (project: Project) => {
+    setActive(project);
+    setShown(project);
   };
-  const project = PROJECTS[shown];
+  const renderProject = (project: Project) => (
+    <Link
+      key={project.href}
+      href={project.href}
+      {...(project.external
+        ? { target: "_blank", rel: "noopener noreferrer" }
+        : {})}
+      onMouseEnter={() => point(project)}
+      onMouseLeave={() => setActive(null)}
+      onFocus={() => point(project)}
+      onBlur={() => setActive(null)}
+      className={`transition-opacity duration-200 max-[72rem]:hover:opacity-60 ${
+        active && active !== project ? "min-[72rem]:pointer-fine:opacity-35" : ""
+      }`}
+    >
+      {project.label}
+      <span className="sr-only">: {project.detail}</span>
+    </Link>
+  );
   return (
     <>
-      {PROJECTS.map((p, i) => (
-        <Link
-          key={p.name}
-          href={p.href}
-          {...(p.external ? { target: "_blank" } : {})}
-          onMouseEnter={() => point(i)}
-          onMouseLeave={() => setActive(null)}
-          onFocus={() => point(i)}
-          onBlur={() => setActive(null)}
-          className={`transition-opacity duration-200 max-[72rem]:hover:opacity-60 ${
-            active !== null && active !== i
-              ? "min-[72rem]:pointer-fine:opacity-35"
-              : ""
-          }`}
-        >
-          {p.name}
-          <span className="sr-only">: {p.detail}</span>
-        </Link>
-      ))}
+      {PRODUCTS.map(renderProject)}
+      <Games>{GAMES.map(renderProject)}</Games>
       <div
         aria-hidden
         className={`pointer-events-none absolute top-full right-0 mt-3 hidden w-60 text-right transition-[opacity,translate] duration-200 min-[72rem]:pointer-fine:block ${
@@ -194,7 +158,7 @@ function ProjectList() {
             : "-translate-y-1 opacity-0"
         }`}
       >
-        <p className={c.muted}>{project.detail}</p>
+        <p className={c.muted}>{shown.detail}</p>
       </div>
     </>
   );
