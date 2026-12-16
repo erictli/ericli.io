@@ -1,4 +1,3 @@
-import { ChevronDown } from "lucide-react";
 import { LINK, MUTED, MUTED_HOVER } from "@/lib/theme-classes";
 
 export type Project = {
@@ -30,7 +29,7 @@ export const GAMES: Project[] = [
   {
     href: "https://fps.ericli.io/",
     external: true,
-    label: "FPS.",
+    label: "FPS",
     detail:
       "A first-person shooter for desktop browsers. Play solo or with friends in a Tokyo metro station or a New York museum.",
   },
@@ -53,27 +52,24 @@ export const GAMES: Project[] = [
 export function Games({
   children,
   inMenu = false,
-}: {
-  children: React.ReactNode;
-  inMenu?: boolean;
-}) {
+  className = "",
+  ...summaryProps
+}: React.ComponentPropsWithoutRef<"summary"> & { inMenu?: boolean }) {
   return (
-    <details className={inMenu ? "group" : "group mt-4"}>
+    <details className="group">
       <summary
-        className={`flex w-fit cursor-pointer list-none items-center gap-1 ${LINK} ${MUTED} ${MUTED_HOVER} [&::-webkit-details-marker]:hidden ${
-          inMenu ? "" : "min-[72rem]:ml-auto min-[72rem]:flex-row-reverse"
-        }`}
+        {...summaryProps}
+        className={`block w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden ${
+          inMenu
+            ? `${LINK} ${MUTED} ${MUTED_HOVER}`
+            : "min-[72rem]:ml-auto group-open:opacity-50 dark:group-open:opacity-60"
+        } ${className}`}
       >
         Games
-        <ChevronDown
-          aria-hidden
-          size={13}
-          className="motion-safe:transition-transform group-open:rotate-180"
-        />
       </summary>
       <div
         className={`flex flex-col items-start ${
-          inMenu ? "mt-2 gap-2 pl-4" : "mt-2.5 gap-0.5 min-[72rem]:items-end"
+          inMenu ? "mt-2 gap-2" : "mt-0.5 gap-0.5 min-[72rem]:items-end"
         }`}
       >
         {children}

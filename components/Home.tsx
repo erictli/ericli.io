@@ -120,12 +120,28 @@ function Poster({
  */
 function ProjectList() {
   const c = useHomeClasses();
-  const [active, setActive] = useState<Project | null>(null);
+  const [active, setActive] = useState<Project | "games" | null>(null);
   // Keep the last description in place while it fades out.
   const [shown, setShown] = useState(PRODUCTS[0]);
-  const point = (project: Project) => {
-    setActive(project);
-    setShown(project);
+  const linkProps = (project: Project | "games") => {
+    const point = () => {
+      setActive(project);
+      if (project !== "games") setShown(project);
+    };
+    // Keep the newly revealed games at full contrast while the pointer is on Games.
+    const dimmed =
+      active === "games"
+        ? project !== "games" && PRODUCTS.includes(project)
+        : active && active !== project;
+    return {
+      onMouseEnter: point,
+      onMouseLeave: () => setActive(null),
+      onFocus: point,
+      onBlur: () => setActive(null),
+      className: `transition-opacity duration-200 max-[72rem]:hover:opacity-60 ${
+        dimmed ? "min-[72rem]:pointer-fine:opacity-35" : ""
+      }`,
+    };
   };
   const renderProject = (project: Project) => (
     <Link
@@ -134,13 +150,7 @@ function ProjectList() {
       {...(project.external
         ? { target: "_blank", rel: "noopener noreferrer" }
         : {})}
-      onMouseEnter={() => point(project)}
-      onMouseLeave={() => setActive(null)}
-      onFocus={() => point(project)}
-      onBlur={() => setActive(null)}
-      className={`transition-opacity duration-200 max-[72rem]:hover:opacity-60 ${
-        active && active !== project ? "min-[72rem]:pointer-fine:opacity-35" : ""
-      }`}
+      {...linkProps(project)}
     >
       {project.label}
       <span className="sr-only">: {project.detail}</span>
@@ -149,11 +159,11 @@ function ProjectList() {
   return (
     <>
       {PRODUCTS.map(renderProject)}
-      <Games>{GAMES.map(renderProject)}</Games>
+      <Games {...linkProps("games")}>{GAMES.map(renderProject)}</Games>
       <div
         aria-hidden
         className={`pointer-events-none absolute top-full right-0 mt-3 hidden w-60 text-right transition-[opacity,translate] duration-200 min-[72rem]:pointer-fine:block ${
-          active !== null
+          active && active !== "games"
             ? "translate-y-0 opacity-100"
             : "-translate-y-1 opacity-0"
         }`}

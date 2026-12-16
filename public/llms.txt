@@ -12,7 +12,7 @@ Eric Li is a designer and builder based in Brooklyn, NY, interested in the inter
 
 ## Games
 
-- FPS. (https://fps.ericli.io/): A first-person shooter for desktop browsers. Play solo or with friends.
+- FPS (https://fps.ericli.io/): A first-person shooter for desktop browsers. Play solo or with friends.
 - Potluck (https://potluck.ericli.io): A browser-based deck-building game about running a restaurant.
 - Juno (https://juno.ericli.io): A naval roguelike you play in the browser.
 
