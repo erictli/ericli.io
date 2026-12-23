@@ -27,6 +27,12 @@ export const PRODUCTS: Project[] = [
 
 export const GAMES: Project[] = [
   {
+    href: "https://whocutthis.com",
+    external: true,
+    label: "Who cut this?",
+    detail: "A browser-based daily game. Cut today’s cake into equal slices.",
+  },
+  {
     href: "https://fps.ericli.io/",
     external: true,
     label: "FPS",
