@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MUTED, TEXT } from "@/lib/theme-classes";
+import { FOCUS_NAME, MUTED, TEXT } from "@/lib/theme-classes";
 
 type Article = {
   slug: string;
@@ -36,9 +36,9 @@ export default function WritingList({ articles }: WritingListProps) {
             <li key={article.slug}>
               <Link
                 href={`/writing/${article.slug}`}
-                className="flex items-baseline justify-between gap-6 transition-opacity hover:opacity-60"
+                className="group flex items-baseline justify-between gap-6 outline-hidden transition-opacity hover:opacity-60"
               >
-                <span>{article.title}</span>
+                <span className={FOCUS_NAME}>{article.title}</span>
                 <time
                   dateTime={article.date}
                   className={`shrink-0 tabular-nums ${MUTED}`}

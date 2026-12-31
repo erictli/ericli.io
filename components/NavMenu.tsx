@@ -4,20 +4,21 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LINK, MUTED, MUTED_HOVER, TEXT } from "@/lib/theme-classes";
-import { GAMES, Games, PRODUCTS } from "./Projects";
+import { linkTo } from "@/lib/projects";
 
-type NavLink = { href: string; label: string; external?: boolean };
+type NavLink = { href: string; label: string };
 
-// Three groups, set a little apart: the site, the projects, and where to
-// follow along (LinkedIn first).
+// Two groups, set a little apart: the site, and where to follow along
+// (LinkedIn first).
 const pages: NavLink[] = [
   { href: "/", label: "Home" },
+  { href: "/projects", label: "Projects" },
   { href: "/writing", label: "Writing" },
 ];
 
 const social: NavLink[] = [
-  { href: "https://linkedin.com/in/erictli", label: "LinkedIn", external: true },
-  { href: "https://x.com/erictli", label: "X", external: true },
+  { href: "https://linkedin.com/in/erictli", label: "LinkedIn" },
+  { href: "https://x.com/erictli", label: "X" },
 ];
 
 export default function NavMenu() {
@@ -52,17 +53,14 @@ export default function NavMenu() {
   const phoneOnly = pathname === "/" ? "md:hidden" : "";
 
   const renderLink = (link: NavLink) => {
+    const to = linkTo(link.href);
     const isActive =
-      !link.external &&
-      (link.href === "/" ? pathname === "/" : pathname.startsWith(link.href));
+      link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
     return (
       <Link
         key={link.href}
-        href={link.href}
-        {...(link.external
-          ? { target: "_blank", rel: "noopener noreferrer" }
-          : {})}
-        onClick={() => link.external && setOpen(false)}
+        {...to}
+        onClick={() => "target" in to && setOpen(false)}
         className={`font-normal transition-opacity duration-200 ${LINK} ${
           isActive ? TEXT : `${MUTED} ${MUTED_HOVER}`
         }`}
@@ -131,12 +129,6 @@ export default function NavMenu() {
           onClick={(e) => e.stopPropagation()}
         >
           {pages.map(renderLink)}
-          <div className="mt-3 flex flex-col items-start gap-2">
-            {PRODUCTS.map(renderLink)}
-            <Games key={open ? "open" : "closed"} inMenu>
-              {GAMES.map(renderLink)}
-            </Games>
-          </div>
           <div className="mt-3 flex flex-col items-start gap-2">
             {social.map(renderLink)}
           </div>

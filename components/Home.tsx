@@ -1,14 +1,13 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { GAMES, Games, PRODUCTS, type Project } from "./Projects";
 import { Contact, Intro } from "./home/Intro";
 import { useHomeClasses } from "./home/classes";
 import { Brooklyn, HarborScreen, useHarbor } from "./home/harbor";
 import { ReelPlate } from "./reels/ReelPlate";
 import { ReelPlayer, useReelPlayer } from "./reels/ReelPlayer";
 import { PERSONAL, VERSIVE } from "./reels/reels";
+import { FEATURED, linkTo } from "@/lib/projects";
 import type { HarborWeather } from "@/lib/water/open-meteo";
 
 // The homepage as a poster: two short films about the year in the middle of
@@ -67,8 +66,7 @@ export default function Home({
           inert={harbor.away}
           className={`contents *:transition-opacity *:duration-500 ${harbor.away ? "*:opacity-0" : ""}`}
         >
-          {/* The words below run taller than the ones above; the margin evens out the space between. */}
-          <div className="mx-auto flex w-full flex-col gap-10 md:col-span-2 md:row-start-2 md:mb-12 md:max-w-248 md:flex-row md:gap-4">
+          <div className="mx-auto flex w-full flex-col gap-10 md:col-span-2 md:row-start-2 md:max-w-248 md:flex-row md:gap-4">
             <ReelPlate reel={VERSIVE} paused={resting} onPlay={play} />
             <ReelPlate reel={PERSONAL} paused={resting} onPlay={play} />
           </div>
@@ -77,10 +75,16 @@ export default function Home({
             contactClassName="max-md:hidden"
           />
           <Section
-            label="Products"
-            className={`relative ${RIGHT_CORNER} md:col-start-2 md:row-start-1`}
+            label="Projects"
+            href="/projects"
+            className={`${RIGHT_CORNER} md:col-start-2 md:row-start-1`}
           >
-            <ProjectList />
+            {FEATURED.map(({ label, href = "/projects", detail }) => (
+              <Link key={label} {...linkTo(href)} className={c.listLink}>
+                {label}
+                <span className="sr-only">: {detail}</span>
+              </Link>
+            ))}
           </Section>
           <Section
             label="Writing"
@@ -91,14 +95,11 @@ export default function Home({
               <Link
                 key={a.slug}
                 href={`/writing/${a.slug}`}
-                className="max-w-72 hover:opacity-60 transition-opacity"
+                className={`max-w-72 ${c.listLink}`}
               >
                 {a.title}
               </Link>
             ))}
-            <Link href="/writing" className={`mt-2 ${c.muted} ${c.mutedHover}`}>
-              See all
-            </Link>
           </Section>
           <Contact className="md:hidden" />
         </div>
@@ -108,68 +109,7 @@ export default function Home({
   );
 }
 
-/**
- * Just the names. Where there's a mouse and room, pointing at one quiets the
- * others and brings up a line about it in the open space below the list, so
- * nothing moves.
- */
-function ProjectList() {
-  const c = useHomeClasses();
-  const [active, setActive] = useState<Project | "games" | null>(null);
-  // Keep the last description in place while it fades out.
-  const [shown, setShown] = useState(PRODUCTS[0]);
-  const linkProps = (project: Project | "games") => {
-    const point = () => {
-      setActive(project);
-      if (project !== "games") setShown(project);
-    };
-    // Keep the newly revealed games at full contrast while the pointer is on Games.
-    const dimmed =
-      active === "games"
-        ? project !== "games" && PRODUCTS.includes(project)
-        : active && active !== project;
-    return {
-      onMouseEnter: point,
-      onMouseLeave: () => setActive(null),
-      onFocus: point,
-      onBlur: () => setActive(null),
-      className: `transition-opacity duration-200 max-[72rem]:hover:opacity-60 ${
-        dimmed ? "min-[72rem]:pointer-fine:opacity-35" : ""
-      }`,
-    };
-  };
-  const renderProject = (project: Project) => (
-    <Link
-      key={project.href}
-      href={project.href}
-      {...(project.external
-        ? { target: "_blank", rel: "noopener noreferrer" }
-        : {})}
-      {...linkProps(project)}
-    >
-      {project.label}
-      <span className="sr-only">: {project.detail}</span>
-    </Link>
-  );
-  return (
-    <>
-      {PRODUCTS.map(renderProject)}
-      <Games {...linkProps("games")}>{GAMES.map(renderProject)}</Games>
-      <div
-        aria-hidden
-        className={`pointer-events-none absolute top-full right-0 mt-3 hidden w-60 text-right transition-[opacity,translate] duration-200 min-[72rem]:pointer-fine:block ${
-          active && active !== "games"
-            ? "translate-y-0 opacity-100"
-            : "-translate-y-1 opacity-0"
-        }`}
-      >
-        <p className={c.muted}>{shown.detail}</p>
-      </div>
-    </>
-  );
-}
-
-/** A small list under a muted label. */
+/** A small list under a muted label, with a way to the rest of it. */
 function Section({
   label,
   href,
@@ -177,21 +117,22 @@ function Section({
   children,
 }: {
   label: string;
-  href?: string;
+  /** The page that lists everything. */
+  href: string;
   className?: string;
   children: React.ReactNode;
 }) {
   const c = useHomeClasses();
+  const quiet = `${c.muted} ${c.mutedHover} ${c.focus}`;
   return (
-    <div className={`flex flex-col gap-0.5 ${className}`}>
-      {href ? (
-        <Link href={href} className={`${c.muted} ${c.mutedHover} mb-2`}>
-          {label}
-        </Link>
-      ) : (
-        <p className={`${c.muted} mb-2`}>{label}</p>
-      )}
+    <div className={`flex flex-col items-start gap-0.5 ${className}`}>
+      <Link href={href} className={`mb-2 ${quiet}`}>
+        {label}
+      </Link>
       {children}
+      <Link href={href} className={`mt-1 ${quiet}`}>
+        See all<span className="sr-only"> {label.toLowerCase()}</span>
+      </Link>
     </div>
   );
 }

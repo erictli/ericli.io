@@ -10,6 +10,7 @@ import {
   formatPierTime,
   type WaterConditions,
 } from "@/lib/water/conditions";
+import { FOCUS } from "@/lib/theme-classes";
 import type { HarborWeather } from "@/lib/water/open-meteo";
 import { useHarborWeather } from "./useHarborWeather";
 
@@ -22,6 +23,9 @@ const loadHarbor = () => import("@/components/water/HarborView");
 const HarborCanvas = dynamic(loadHarbor, { ssr: false });
 
 const FADE_OUT_MS = 700;
+
+/** The page's focus fill, in white, for the words over the water. */
+const FOCUS_ON_WATER = "focus-visible:outline-hidden focus-visible:bg-white/20";
 
 /** loading: the page has stepped back and the water isn't drawn yet. */
 type Stage = "off" | "loading" | "on" | "leaving";
@@ -82,7 +86,9 @@ export function Brooklyn({ harbor }: { harbor: Harbor }) {
       onClick={harbor.toggle}
       onPointerEnter={loadHarbor}
       onFocus={loadHarbor}
-      className="cursor-pointer border-b border-dotted border-current/40 pb-px outline-offset-4 transition-opacity hover:opacity-60"
+      className={`cursor-pointer border-b border-dotted border-current/40 pb-px transition-opacity hover:opacity-60 ${
+        harbor.lit ? FOCUS_ON_WATER : FOCUS
+      }`}
     >
       Brooklyn
     </button>
@@ -149,7 +155,7 @@ export function HarborScreen({
       <button
         type="button"
         onClick={harbor.close}
-        className={`group absolute top-6 right-6 cursor-pointer ${words}`}
+        className={`group absolute top-6 right-6 cursor-pointer ${FOCUS_ON_WATER} ${words}`}
       >
         <span className="opacity-70 transition-opacity group-hover:opacity-100">
           Close

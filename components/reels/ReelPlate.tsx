@@ -22,7 +22,7 @@ export function ReelPlate({
       type="button"
       onClick={() => plate.current && onPlay(reel, plate.current)}
       aria-label={`Play ${reel.title}, ${reel.length}`}
-      className="group block w-full cursor-pointer text-left outline-offset-4"
+      className="group block w-full cursor-pointer text-left focus-visible:outline-hidden"
     >
       <span
         ref={plate}
@@ -39,7 +39,10 @@ export function ReelPlate({
       {/* The film's name, what of it is on screen, and how long it runs. */}
       <span className="mt-2.5 flex justify-between gap-6">
         <span className="flex min-w-0 flex-wrap gap-x-3">
-          <span>{reel.title}</span>
+          {/* The same fill a focused link gets, on the words that name it. */}
+          <span className="group-focus-visible:bg-neutral-950/10 dark:group-focus-visible:bg-white/20">
+            {reel.title}
+          </span>
           <span className={`max-xs:hidden ${MUTED}`}>
             {reel.chapters[showing]?.name}
           </span>

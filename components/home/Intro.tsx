@@ -74,7 +74,7 @@ export function Contact({ className = "" }: { className?: string }) {
     setTimeout(() => setEmailTooltip("leaving"), 1500);
   }, []);
 
-  const item = `${c.muted} ${c.mutedHover}`;
+  const item = `${c.muted} ${c.mutedHover} ${c.focus}`;
 
   return (
     <nav

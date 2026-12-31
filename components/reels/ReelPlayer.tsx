@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
-import { MUTED, MUTED_HOVER, TEXT } from "@/lib/theme-classes";
+import { FOCUS, MUTED, MUTED_HOVER, TEXT } from "@/lib/theme-classes";
 import type { Reel } from "./reels";
 
 type Playing = {
@@ -79,7 +79,7 @@ export function ReelPlayer({
               {playing.reel.title}
             </Dialog.Title>
             <Dialog.Close
-              className={`absolute top-6 right-6 cursor-pointer ${MUTED} ${MUTED_HOVER}`}
+              className={`absolute top-6 right-6 cursor-pointer ${MUTED} ${MUTED_HOVER} ${FOCUS}`}
             >
               Close
             </Dialog.Close>
