@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { PIER, fetchForWind, type WaterConditions } from "../conditions";
 import { Passes, noiseTexture } from "@/lib/vignettes/gpgpu";
@@ -9,16 +8,15 @@ import { Ripples } from "./ripples";
 import { SkyMap } from "@/lib/vignettes/sky";
 import { WaterSurface, type SurfaceExtent } from "./surface";
 import { Precipitation } from "./precipitation";
-import { DepthOfFieldPass, LensPass } from "@/lib/vignettes/post";
+import { LensPass } from "@/lib/vignettes/post";
+import { CameraPass, FocusPass } from "./focus";
 import { GlowPass } from "@/lib/vignettes/glow";
 import { SUN_E, celestial, directionFrom, luminance, meanSkyRadiance, overcastDeck, skyRadiance, transmittance } from "@/lib/vignettes/lighting";
 import { MeterPass } from "@/lib/vignettes/meter";
 
 export interface EngineOptions {
-  /** Widest frame the water must fill, width over height; the mesh is cut to it. */
-  maxAspect?: number;
-  /** Cap on the device pixel ratio rendered at (default 1.5). */
-  maxPixelRatio?: number;
+  /** Start out of focus, until `pullFocus`. */
+  defocused?: boolean;
   /** Called once the first frame is on screen. */
   onReady?: () => void;
   /** Called the first time someone touches the water. */
@@ -117,7 +115,10 @@ export class WaterEngine {
   /** How far the meter may pull the exposure from the sky-based guess. */
   meterBounds: [number, number] = [0.3, 6];
   private exposure = NaN;
-  private readonly dof: DepthOfFieldPass;
+  private readonly dof: FocusPass;
+  private readonly view: CameraPass;
+  /** The focus pull in progress. */
+  private pull: { from: number; to: number; at: number; seconds: number } | null = null;
   private readonly lens: LensPass;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly scene = new THREE.Scene();
@@ -157,8 +158,13 @@ export class WaterEngine {
 
   private pointer: { id: number; x: number; z: number; t: number } | null = null;
 
-  private pixelRatio: number;
-  private readonly maxPixelRatio: number;
+  /** A phone, or a small screen: fewer vertices, and a smaller frame to start. */
+  private readonly low: boolean;
+  /** Widest frame the mesh is cut for, width over height. */
+  private covered = 0;
+  private pixelRatio = 0;
+  /** The most this screen can use, then the most it has kept up with. */
+  private maxPixelRatio: number;
   private frameTimes: number[] = [];
   private disposed = false;
 
@@ -169,15 +175,14 @@ export class WaterEngine {
   ) {
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const small = Math.min(window.screen.width, window.screen.height) < 700;
-    const low = coarse || small;
+    const low = (this.low = coarse || small);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", alpha: false });
     // Neutral keeps a sunset's oranges orange instead of bleaching them.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Water has no hard edges to keep crisp, so it doesn't need full retina.
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, options.maxPixelRatio ?? 1.5);
-    this.pixelRatio = Math.min(this.maxPixelRatio, low ? 1.25 : 1.5);
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, low ? 2 : 1.5);
     const canvas = this.renderer.domElement;
     canvas.style.display = "block";
     canvas.style.width = "100%";
@@ -201,9 +206,7 @@ export class WaterEngine {
     this.ripples = new Ripples(this.passes, 256, 28, floatType, anisotropy);
     this.sky = new SkyMap(this.passes);
     this.surface = new WaterSurface({
-      extent: visibleExtent(this.headingRad, this.pitchDeg, options.maxAspect ?? 1),
-      segments: low ? 140 : 220,
-      rings: low ? 260 : 400,
+      ...this.meshFor(this.frameAspect()),
       texN: oceanSize,
       cascadeL: CASCADE_SIZES,
       noise: this.noise,
@@ -211,14 +214,13 @@ export class WaterEngine {
     this.precipitation = new Precipitation();
     this.scene.add(this.surface.mesh, this.precipitation.group);
 
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.composer = new EffectComposer(this.renderer, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.meter = new MeterPass();
-    this.composer.addPass(this.meter);
-    this.dof = new DepthOfFieldPass(this.camera);
-    this.dof.uniforms.uNearBlur.value = 0.5;
-    this.composer.addPass(this.dof);
+    this.dof = new FocusPass(this.camera);
+    this.dof.defocus = options.defocused ? 1 : 0;
+    this.view = new CameraPass(this.scene, this.camera, this.meter, this.dof);
+    this.composer.addPass(this.view);
     this.glow = new GlowPass();
     this.composer.addPass(this.glow);
     this.composer.addPass(new OutputPass());
@@ -259,6 +261,16 @@ export class WaterEngine {
     if (instant) this.current = { ...this.target };
   }
 
+  /** Turns the focus ring: to 0 in focus, 1 far out of it. */
+  pullFocus(to: number, seconds: number) {
+    if (seconds <= 0) {
+      this.pull = null;
+      this.dof.defocus = to;
+    } else {
+      this.pull = { from: this.dof.defocus, to, at: this.elapsed, seconds };
+    }
+  }
+
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
@@ -274,12 +286,11 @@ export class WaterEngine {
     this.sky.dispose();
     this.surface.dispose();
     this.precipitation.dispose();
-    this.dof.dispose();
+    this.view.dispose();
     this.glow.dispose();
     this.lens.dispose();
     this.passes.dispose();
     this.noise.dispose();
-    this.meter.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     canvas.remove();
@@ -301,7 +312,13 @@ export class WaterEngine {
     const c = this.current;
     this.camera.position.y = PIER.eyeHeight - c.level;
     // Keep the in-focus band in the same place as the tide rises and falls.
-    this.dof.uniforms.uFocus.value = LENS.focus * (this.camera.position.y / PIER.eyeHeight);
+    this.dof.focus = LENS.focus * (this.camera.position.y / PIER.eyeHeight);
+    if (this.pull) {
+      const { from, to, at, seconds } = this.pull;
+      const t = smoothstep(0, seconds, this.elapsed - at);
+      this.dof.defocus = from + (to - from) * t;
+      if (t === 1) this.pull = null;
+    }
     this.aimCamera(this.elapsed);
 
     // Estimate the weaker drift behind the piles from the channel prediction.
@@ -622,30 +639,62 @@ export class WaterEngine {
     this.camera.updateMatrixWorld();
   }
 
+  private frameAspect() {
+    return Math.max(this.container.clientWidth, 1) / Math.max(this.container.clientHeight, 1);
+  }
+
+  /** The mesh for a frame this wide, with a little over for a window being dragged. */
+  private meshFor(aspect: number) {
+    this.covered = Math.max(aspect * 1.1, 1);
+    return {
+      extent: visibleExtent(this.headingRad, this.pitchDeg, this.covered),
+      segments: Math.round((this.low ? 95 : 150) * this.covered),
+      rings: this.low ? 260 : 400,
+    };
+  }
+
   private resize() {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
+    if (w / h > this.covered) {
+      const { extent, segments, rings } = this.meshFor(w / h);
+      this.surface.cover(extent, segments, rings);
+    }
     this.camera.aspect = w / h / LENS.horizontalStretch;
     this.camera.updateProjectionMatrix();
+    // Start from a frame most machines can draw in time, whatever the size
+    // of the window; trackPerformance takes it from there.
+    if (!this.pixelRatio) {
+      // On a very large screen a sharper frame costs far more than it shows.
+      this.maxPixelRatio = Math.min(this.maxPixelRatio, Math.sqrt(5.5e6 / (w * h)));
+      this.pixelRatio = Math.min(this.maxPixelRatio, Math.sqrt((this.low ? 0.9e6 : 2.6e6) / (w * h)));
+    }
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(w, h);
-    // Keep the far water soft even in the short mobile view. Scale the
-    // radius in render pixels without moving the band that's in focus.
-    this.dof.uniforms.uFarBlur.value = 14 * THREE.MathUtils.clamp(this.renderer.domElement.height / 800, 0.89, 1.26);
   }
 
+  /** Finds the sharpest frame this machine keeps up with, and stays there. */
   private trackPerformance(dt: number) {
+    // The first frames compile shaders, and say nothing about the rest.
+    if (this.frameCount < 6) return;
     this.frameTimes.push(dt);
-    if (this.frameTimes.length < 90) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    // Quick to judge while the water is still out of focus, when a change of
+    // sharpness can't be seen; in no hurry after that.
+    if (this.frameTimes.length < (this.elapsed < 3 ? 16 : 90)) return;
+    // Leave out the slowest tenth: something else on the page, not the water.
+    const kept = this.frameTimes.sort((a, b) => a - b).slice(0, Math.ceil(this.frameTimes.length * 0.9));
+    const typical = kept.reduce((a, b) => a + b, 0) / kept.length;
     this.frameTimes = [];
-    if (avg > 1 / 45 && this.pixelRatio > 0.75) {
-      this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.25);
+    const floor = Math.min(this.maxPixelRatio, 0.6);
+    if (typical > 1 / 50 && this.pixelRatio > floor) {
+      this.pixelRatio = Math.max(floor, this.pixelRatio * THREE.MathUtils.clamp(Math.sqrt(1 / 60 / typical), 0.6, 0.9));
+      // Not to be tried again, or it would keep going back and forth.
+      this.maxPixelRatio = this.pixelRatio;
       this.resize();
-    } else if (avg < 1 / 58 && this.pixelRatio < this.maxPixelRatio) {
-      this.pixelRatio = Math.min(this.maxPixelRatio, this.pixelRatio + 0.25);
+    } else if (typical < 1 / 57 && this.pixelRatio < this.maxPixelRatio) {
+      this.pixelRatio = Math.min(this.maxPixelRatio, this.pixelRatio * 1.15);
       this.resize();
     }
   }

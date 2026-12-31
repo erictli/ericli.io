@@ -5,14 +5,16 @@ import Link from "next/link";
 import { GAMES, Games, PRODUCTS, type Project } from "./Projects";
 import { Contact, Intro } from "./home/Intro";
 import { useHomeClasses } from "./home/classes";
-import { HarborFrame, WaterCaption, useLiveHarbor } from "./home/harbor";
+import { Brooklyn, HarborScreen, useHarbor } from "./home/harbor";
+import { ReelPlate } from "./reels/ReelPlate";
+import { ReelPlayer, useReelPlayer } from "./reels/ReelPlayer";
+import { PERSONAL, VERSIVE } from "./reels/reels";
 import type { HarborWeather } from "@/lib/water/open-meteo";
 
-// The homepage as a min-[72rem]: a tall plate of the harbor off Pier 1, as it is
-// right now, in the middle of the page, and the words pinned to its four
-// corners: who, what I make, about, and what I write. Narrower, the words
-// stack in one column beside the water (the name at the top, the rest at
-// the bottom); on a phone it all becomes one column, in reading order.
+// The homepage as a poster: two short films about the year in the middle of
+// the page, and the words pinned to its four corners: who, what I make,
+// about, and what I write. On a phone it all becomes one column, in reading
+// order. The word "Brooklyn" opens onto the harbor (see home/harbor).
 
 export type Article = {
   slug: string;
@@ -21,13 +23,8 @@ export type Article = {
   readTime: string;
 };
 
-/**
- * Three columns from 72rem (1152px), where the side columns get about 250px;
- * narrower, the words stack beside the water, then under it on a phone.
- * Right-aligned in the right-hand corners, left-aligned once stacked.
- */
-const RIGHT_CORNER =
-  "min-[72rem]:items-end min-[72rem]:text-right max-[72rem]:items-start max-[72rem]:text-left";
+/** Right-aligned in the right-hand corners, left-aligned once stacked. */
+const RIGHT_CORNER = "md:items-end md:justify-self-end md:text-right";
 
 export default function Home({
   articles,
@@ -37,78 +34,76 @@ export default function Home({
   /** The weather at the pier when the page was rendered, if the server had it. */
   weather: HarborWeather | null;
 }) {
-  return <Poster articles={articles} weather={weather} />;
-}
-
-function Poster({
-  articles,
-  weather,
-}: {
-  articles: Article[];
-  weather: HarborWeather | null;
-}) {
-  const { conditions, facts } = useLiveHarbor(weather);
   const c = useHomeClasses();
+  const harbor = useHarbor();
+  const { playing, play, close } = useReelPlayer();
+  const resting = !!playing || harbor.stage !== "off";
   return (
-    // The words are in the server's HTML and simply there; the water is the
-    // only thing that moves in.
     <main
       className={`min-h-dvh w-full font-sans text-sm leading-[1.5] font-normal ${c.text}`}
     >
       {/* Source order is the reading order (and the phone layout); the grid places the corners. */}
-      <div className="grid gap-12 p-6 pb-12 md:min-h-dvh md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:grid-rows-[auto_minmax(0,1fr)_auto_auto_auto_auto] md:gap-x-12 md:gap-y-10 md:pb-6 min-[72rem]:h-dvh min-[72rem]:min-h-[640px] min-[72rem]:grid-cols-[minmax(0,1fr)_minmax(0,32rem)_minmax(0,1fr)] min-[72rem]:grid-rows-[auto_minmax(0,1fr)_auto] min-[72rem]:gap-y-6">
+      <div className="grid gap-x-4 gap-y-12 p-6 pb-12 md:min-h-dvh md:grid-cols-2 md:grid-rows-[1fr_auto_1fr] md:gap-y-8 md:pb-6">
         {/* Below the menu button in the corner, which only phones get here. */}
-        <div className="pt-7 md:col-start-1 md:row-start-1 md:pt-0">
-          <h1 className="font-[450]">
-            Eric Li is a designer and builder
-            <br />
-            based in Brooklyn
-          </h1>
-        </div>
-        <HarborFrame
-          conditions={conditions}
-          facts={facts}
-          // One column: 4:5, but never taller than most of the screen, nor
-          // wider than the 1.5:1 the water is cut for. Beside the words, as
-          // tall as the page.
-          className="aspect-[4/5] max-h-[70dvh] min-h-[calc((100vw-3rem)/1.5)] w-full md:col-start-2 md:row-span-6 md:row-start-1 md:aspect-auto md:h-full md:max-h-none md:min-h-0 min-[72rem]:row-span-3"
-          maxAspect={1.5}
-          // The words take 0.4s; the water waits for them, then develops in.
-          revealAfter={400}
+        <h1
+          className={`w-fit self-start pt-7 font-[450] transition-[color,text-shadow] duration-300 md:pt-0 ${
+            harbor.stage === "off" ? "" : "relative z-61"
+          } ${
+            // Turns as the water behind it passes mid-gray, or it would sink into it.
+            harbor.lit
+              ? "text-white delay-450 [text-shadow:0_0_12px_rgba(0,0,0,0.35)]"
+              : "delay-200"
+          }`}
         >
-          <WaterCaption facts={facts} />
-        </HarborFrame>
-        {/* Wide, the contact links sit under the bio in its corner; narrower, they sign off the page. */}
-        <Intro
-          className="max-w-90 md:col-start-1 md:row-start-3 min-[72rem]:self-end"
-          contactClassName="max-[72rem]:hidden"
-        />
-        <Section
-          label="Products"
-          className={`relative ${RIGHT_CORNER} md:col-start-1 md:row-start-4 min-[72rem]:col-start-3 min-[72rem]:row-start-1 min-[72rem]:justify-self-end`}
+          Eric Li is a designer and builder
+          <br />
+          based in <Brooklyn harbor={harbor} />
+        </h1>
+        {harbor.stage !== "off" && (
+          <HarborScreen harbor={harbor} weather={weather} />
+        )}
+        {/* Everything but the sentence, which steps back for the water. */}
+        <div
+          inert={harbor.away}
+          className={`contents *:transition-opacity *:duration-500 ${harbor.away ? "*:opacity-0" : ""}`}
         >
-          <ProjectList />
-        </Section>
-        <Section
-          label="Writing"
-          href="/writing"
-          className={`${RIGHT_CORNER} md:col-start-1 md:row-start-5 min-[72rem]:col-start-3 min-[72rem]:row-start-3 min-[72rem]:self-end min-[72rem]:justify-self-end`}
-        >
-          {articles.slice(0, 3).map((a) => (
-            <Link
-              key={a.slug}
-              href={`/writing/${a.slug}`}
-              className="max-w-72 hover:opacity-60 transition-opacity"
-            >
-              {a.title}
+          {/* The words below run taller than the ones above; the margin evens out the space between. */}
+          <div className="mx-auto flex w-full flex-col gap-10 md:col-span-2 md:row-start-2 md:mb-12 md:max-w-248 md:flex-row md:gap-4">
+            <ReelPlate reel={VERSIVE} paused={resting} onPlay={play} />
+            <ReelPlate reel={PERSONAL} paused={resting} onPlay={play} />
+          </div>
+          <Intro
+            className="max-w-90 md:col-start-1 md:row-start-3 md:self-end"
+            contactClassName="max-md:hidden"
+          />
+          <Section
+            label="Products"
+            className={`relative ${RIGHT_CORNER} md:col-start-2 md:row-start-1`}
+          >
+            <ProjectList />
+          </Section>
+          <Section
+            label="Writing"
+            href="/writing"
+            className={`${RIGHT_CORNER} md:col-start-2 md:row-start-3 md:self-end`}
+          >
+            {articles.slice(0, 3).map((a) => (
+              <Link
+                key={a.slug}
+                href={`/writing/${a.slug}`}
+                className="max-w-72 hover:opacity-60 transition-opacity"
+              >
+                {a.title}
+              </Link>
+            ))}
+            <Link href="/writing" className={`mt-2 ${c.muted} ${c.mutedHover}`}>
+              See all
             </Link>
-          ))}
-          <Link href="/writing" className={`mt-2 ${c.muted} ${c.mutedHover}`}>
-            See all
-          </Link>
-        </Section>
-        <Contact className="md:col-start-1 md:row-start-6 min-[72rem]:hidden" />
+          </Section>
+          <Contact className="md:hidden" />
+        </div>
       </div>
+      <ReelPlayer playing={playing} onClose={close} />
     </main>
   );
 }

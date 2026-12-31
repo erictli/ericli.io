@@ -117,6 +117,14 @@ export class WaterSurface {
     this.mesh.frustumCulled = false;
   }
 
+  /** Cuts the mesh again, for a frame that shows more of the water. */
+  cover(extent: SurfaceExtent, segments: number, rings: number) {
+    const { geometry, spacing } = fanGeometry(extent, segments, rings);
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = geometry;
+    this.material.uniforms.uSpacing.value = spacing;
+  }
+
   tap(x: number, z: number, now: number, scale: number) {
     // Newest first. Reuse the oldest slot, even during rapid taps.
     this.taps.unshift(this.taps.pop()!.set(x, z, now, 1 / scale));

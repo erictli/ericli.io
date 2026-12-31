@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MS_TO_MPH,
   PIER,
@@ -13,16 +13,84 @@ import {
 import type { HarborWeather } from "@/lib/water/open-meteo";
 import { useHarborWeather } from "./useHarborWeather";
 
-// The harbor as it is right now, for the homepage: the weather at the pier,
-// a few facts about it, and the water itself (client-only, and kept out of
-// the first bundle).
+// The harbor as it is right now, behind the word "Brooklyn" on the homepage.
+// Click it and the rest of the page steps back, the water off Pier 1 comes
+// into focus across the whole window, and the sentence stays where it was.
+// Nothing of the water loads before someone points at the word.
 
-const HarborCanvas = dynamic(() => import("@/components/water/HarborView"), {
-  ssr: false,
-});
+const loadHarbor = () => import("@/components/water/HarborView");
+const HarborCanvas = dynamic(loadHarbor, { ssr: false });
+
+const FADE_OUT_MS = 700;
+
+/** loading: the page has stepped back and the water isn't drawn yet. */
+type Stage = "off" | "loading" | "on" | "leaving";
+
+export function useHarbor() {
+  const [stage, setStage] = useState<Stage>("off");
+  const away = stage !== "off";
+  const close = useCallback(
+    () => setStage((s) => (s === "off" ? s : "leaving")),
+    [],
+  );
+
+  useEffect(() => {
+    if (stage !== "leaving") return;
+    const t = setTimeout(() => setStage("off"), FADE_OUT_MS);
+    return () => clearTimeout(t);
+  }, [stage]);
+
+  useEffect(() => {
+    if (!away) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      root.style.overflow = overflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [away, close]);
+
+  return {
+    stage,
+    /** The rest of the page is out of the way. */
+    away: away && stage !== "leaving",
+    /** The water is behind the sentence, so it should be white. */
+    lit: stage === "on",
+    toggle: () =>
+      setStage((s) =>
+        s === "off" ? "loading" : s === "leaving" ? "on" : "leaving",
+      ),
+    onReady: useCallback(
+      () => setStage((s) => (s === "loading" ? "on" : s)),
+      [],
+    ),
+    close,
+  };
+}
+
+export type Harbor = ReturnType<typeof useHarbor>;
+
+/** The word itself. Pointing at it is enough to start fetching the water. */
+export function Brooklyn({ harbor }: { harbor: Harbor }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={harbor.away}
+      onClick={harbor.toggle}
+      onPointerEnter={loadHarbor}
+      onFocus={loadHarbor}
+      className="cursor-pointer border-b border-dotted border-current/40 pb-px outline-offset-4 transition-opacity hover:opacity-60"
+    >
+      Brooklyn
+    </button>
+  );
+}
 
 /** initial: the reading the page was rendered with, if the server had one. */
-export function useLiveHarbor(initial: HarborWeather | null) {
+function useLiveHarbor(initial: HarborWeather | null) {
   const { conditions, known, hasTime } = useHarborWeather(initial);
   const facts = useMemo(
     () => harborFacts(conditions, known, hasTime),
@@ -37,8 +105,6 @@ function harborFacts(c: WaterConditions, known: boolean, hasTime: boolean) {
     /** False when the water is only an ordinary day for the hour; then nothing states the weather. */
     known,
     place: PIER.name,
-    /** How the caption names it: the borough, not the park. */
-    area: "Brooklyn",
     /** Null on the server: the clock is only read in the browser. */
     time: hasTime ? formatPierTime(c.time) : null,
     wind: mph < 1 ? "calm" : `${mph} mph ${compassPoint(c.windDirection)}`,
@@ -46,87 +112,58 @@ function harborFacts(c: WaterConditions, known: boolean, hasTime: boolean) {
   };
 }
 
-export type HarborFacts = ReturnType<typeof harborFacts>;
-
 /**
- * Where and when the water is, and what the weather is doing to it: two
- * plain lines in its bottom corner, like a caption under a photo, each a
- * thing and its detail.
+ * The water across the whole window, under the sentence and over everything
+ * else. It stays clear until its first frame is drawn, so the loading is
+ * never seen. In the corner, when this is and what the weather is doing.
  */
-export function WaterCaption({ facts }: { facts: HarborFacts }) {
-  return (
-    // A faint shade under the words, so they hold up over the brightest glints.
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/35 via-black/10 to-transparent p-3.5 pt-14 font-sans text-[13px] leading-snug font-normal text-white tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] sm:p-4.5 sm:pt-16">
-      <p>
-        {facts.area}
-        {facts.time && `, ${facts.time}`}
-      </p>
-      {facts.known && (
-        <p className="opacity-60">
-          {facts.sky}, {facts.wind}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * The water filling a box of the caller's shape, with anything laid over it.
- * The box keeps its place but stays empty until the water has drawn its
- * first frame (and at least revealAfter ms have passed), then the water and
- * everything on it fade in together, so the loading is never seen.
- */
-export function HarborFrame({
-  conditions,
-  facts,
-  className = "",
-  maxAspect,
-  revealAfter = 0,
-  children,
+export function HarborScreen({
+  harbor,
+  weather,
 }: {
-  conditions: WaterConditions;
-  facts: HarborFacts;
-  className?: string;
-  maxAspect?: number;
-  /** Earliest the water may fade in, ms after it mounts. */
-  revealAfter?: number;
-  children?: ReactNode;
+  harbor: Harbor;
+  weather: HarborWeather | null;
 }) {
-  const [ready, setReady] = useState(false);
-  const [shown, setShown] = useState(false);
-  const mountedAt = useRef(0);
-
-  useEffect(() => {
-    mountedAt.current = performance.now();
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    const wait = Math.max(
-      0,
-      revealAfter - (performance.now() - mountedAt.current),
-    );
-    const t = setTimeout(() => setShown(true), wait);
-    return () => clearTimeout(t);
-  }, [ready, revealAfter]);
-
+  const { conditions, facts } = useLiveHarbor(weather);
+  // The words go before the water does, or they'd fade out over the page's own.
+  const words = `transition-opacity duration-150 ${harbor.lit ? "" : "opacity-0"}`;
   return (
-    <div className={`relative overflow-hidden ${className}`}>
-      <div
-        className={`absolute inset-0 bg-[#1c2124] transition-opacity duration-[2000ms] ease-[cubic-bezier(0.37,0,0.63,1)] ${shown ? "opacity-100" : "opacity-0"}`}
+    <div
+      className={`fixed inset-0 z-60 text-white transition-opacity ease-in-out [text-shadow:0_0_12px_rgba(0,0,0,0.35)] ${
+        harbor.lit ? "opacity-100 duration-[1400ms]" : "opacity-0 duration-700"
+      } ${harbor.away ? "" : "pointer-events-none"}`}
+    >
+      <HarborCanvas
+        conditions={conditions}
+        focused={harbor.lit}
+        onReady={harbor.onReady}
+        label={
+          facts.known
+            ? `The water at ${facts.place} right now: ${facts.time ? `${facts.time}, ` : ""}${facts.wind}, ${facts.sky}.`
+            : `The water at ${facts.place}${facts.time ? `, ${facts.time}` : ""}.`
+        }
+      />
+      {/* A faint shade where the words are, so they hold up over the brightest glints. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-linear-to-b from-black/25 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-linear-to-t from-black/25 to-transparent" />
+      <button
+        type="button"
+        onClick={harbor.close}
+        className={`group absolute top-6 right-6 cursor-pointer ${words}`}
       >
-        <HarborCanvas
-          conditions={conditions}
-          className="absolute inset-0"
-          maxAspect={maxAspect}
-          onReady={() => setReady(true)}
-          label={
-            facts.known
-              ? `The water at ${facts.place} right now: ${facts.time ? `${facts.time}, ` : ""}${facts.wind}, ${facts.sky}.`
-              : `The water at ${facts.place}${facts.time ? `, ${facts.time}` : ""}.`
-          }
-        />
-        {children}
+        <span className="opacity-70 transition-opacity group-hover:opacity-100">
+          Close
+        </span>
+      </button>
+      <div
+        className={`pointer-events-none absolute bottom-6 left-6 tabular-nums ${words}`}
+      >
+        <p>{facts.time}</p>
+        {facts.known && (
+          <p className="opacity-70">
+            {facts.sky}, {facts.wind}
+          </p>
+        )}
       </div>
     </div>
   );
