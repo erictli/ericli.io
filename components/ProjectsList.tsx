@@ -1,37 +1,49 @@
 import Link from "next/link";
-import { linkTo, PROJECTS, type Project } from "@/lib/projects";
+import { GAMES, linkTo, PROJECTS, type Project } from "@/lib/projects";
 import { BORDER, FOCUS_NAME, MUTED, TEXT } from "@/lib/theme-classes";
 
 const ROW = "flex items-center gap-4";
 
-/** An index like the one for writing, with a small picture of each. */
+/** Two indexes like the one for writing, with a small picture of each thing. */
 export default function ProjectsList() {
   return (
     <main
       className={`min-h-screen w-full font-sans text-sm leading-[1.5] font-normal ${TEXT}`}
     >
-      <div className="mx-auto flex max-w-160 flex-col gap-4 p-6 pt-20 pb-32">
-        <h1 className={MUTED}>Projects</h1>
-        <ul className="flex flex-col gap-3">
-          {PROJECTS.map((project) => (
-            <li key={project.label}>
-              {project.href ? (
-                <Link
-                  {...linkTo(project.href)}
-                  className={`group outline-hidden transition-opacity hover:opacity-60 ${ROW}`}
-                >
-                  <Row project={project} />
-                </Link>
-              ) : (
-                <div className={ROW}>
-                  <Row project={project} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+      <div className="mx-auto flex max-w-160 flex-col gap-12 p-6 pt-20 pb-32">
+        <section className="flex flex-col gap-4">
+          <h1 className={MUTED}>Projects</h1>
+          <List projects={PROJECTS} />
+        </section>
+        <section className="flex flex-col gap-4">
+          <h2 className={MUTED}>Games</h2>
+          <List projects={GAMES} />
+        </section>
       </div>
     </main>
+  );
+}
+
+function List({ projects }: { projects: Project[] }) {
+  return (
+    <ul className="flex flex-col gap-3">
+      {projects.map((project) => (
+        <li key={project.label}>
+          {project.href ? (
+            <Link
+              {...linkTo(project.href)}
+              className={`group outline-hidden transition-opacity hover:opacity-60 ${ROW}`}
+            >
+              <Row project={project} />
+            </Link>
+          ) : (
+            <div className={ROW}>
+              <Row project={project} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

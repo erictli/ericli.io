@@ -39,16 +39,20 @@ const WHO_CUT_THIS: Project = {
 /** The three on the homepage. */
 export const FEATURED: Project[] = [VERSIVE, SCRATCH, WHO_CUT_THIS];
 
-/** Everything: Versive, Collar and Scratch, then the newest first. */
+/** Things to use. */
 export const PROJECTS: Project[] = [
   VERSIVE,
+  SCRATCH,
   {
     label: "Collar",
     detail: "A lifting app and coach for iPhone and watch.",
     date: "Coming soon",
     image: "collar",
   },
-  SCRATCH,
+];
+
+/** The newest first. */
+export const GAMES: Project[] = [
   {
     label: "Standing Orders",
     href: "https://standingorders.ericli.io",

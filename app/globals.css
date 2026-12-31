@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
+/* Touch screens, where a hover state would never show. */
+@custom-variant no-hover (@media (hover: none));
+
 /*
  * Tailwind v4 theme configuration
  * (migrated from tailwind.config.js)
