@@ -1,0 +1,64 @@
+{
+ "versive": {
+  "dur": 11.4,
+  "chapters": [
+   {
+    "name": "Concept tests",
+    "at": 0
+   },
+   {
+    "name": "Custom colors",
+    "at": 1.6
+   },
+   {
+    "name": "Editable translations",
+    "at": 3.2
+   },
+   {
+    "name": "Image click",
+    "at": 5.4
+   },
+   {
+    "name": "The new Insights",
+    "at": 6.7
+   },
+   {
+    "name": "Click heatmaps",
+    "at": 8.3
+   },
+   {
+    "name": "Reel branding",
+    "at": 9.7
+   }
+  ]
+ },
+ "personal": {
+  "dur": 20.2,
+  "chapters": [
+   {
+    "name": "Collar",
+    "at": 0
+   },
+   {
+    "name": "Scratch",
+    "at": 4.6
+   },
+   {
+    "name": "Standing Orders",
+    "at": 6.4
+   },
+   {
+    "name": "Tabletop",
+    "at": 11.1
+   },
+   {
+    "name": "Who cut this?",
+    "at": 15.6
+   },
+   {
+    "name": "FPS",
+    "at": 17.2
+   }
+  ]
+ }
+}
